@@ -31,7 +31,7 @@ PathFindingResult PathFinding::Find(Tiles start,Tiles objective, World& world)
     int inserctionCount = 0;
 
     //Boolea que serveix per saber si ha trobat el cami o no
-    float isFound = false;
+    bool isFound = false;
 
 
     PathFindingResult result;
@@ -129,17 +129,15 @@ PathFindingResult PathFinding::Find(Tiles start,Tiles objective, World& world)
     result._cost = g[g.size() - 1];
     result._exploredNodes = result._explorationOrder.size();
     
-    int index = objective.y * world.widthTiles + objective.x;
-    do
+    int objectiveIndex = objective.y * world.widthTiles + objective.x;
+    while (objectiveIndex != -1)
     {
         Tiles tile;
-        tile.x = parents[index];
-        tile.y = parents[index];
+        tile.x = parents[objectiveIndex] % world.widthTiles;
+        tile.y = parents[objectiveIndex] / world.widthTiles;
         result._path.push_back(tile);
 
-        index--;
-    } while (index != -1);
-    
-
+		objectiveIndex = parents[objectiveIndex];
+    }
     return result;
 }
