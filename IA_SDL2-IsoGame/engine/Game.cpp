@@ -10,6 +10,10 @@
 #include "../core/texture.hpp"
 #include "../core/deltatimer.hpp"
 #include "../core/logger.hpp"
+#include "BFS.hpp"
+#include "Dijkstra.hpp"
+#include "APuntero.hpp"
+#include "Greedy.hpp"
 #include <SDL2/SDL.h>
 #include <string>
 #include <cmath>
@@ -231,6 +235,14 @@ void Game::init(int mapWidthTiles, int mapHeightTiles, int tileSize)
     // OS cursor happened to be when the fullscreen window opened can trigger
     // edge-scroll immediately and the view drifts before you've touched anything.
     SDL_WarpMouseInWindow(Renderer::Instance()->getWindow(), WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
+
+    _pathsMethods.push_back(new BFS());
+	_pathsMethods.push_back(new Dijkstra());
+	_pathsMethods.push_back(new APuntero());
+	_pathsMethods.push_back(new Greedy());
+
+	for (int i = 0; i < _pathsMethods.size(); i++)
+		_pathsMethods[i]->SetPathType();
 
     DeltaTimer::Instance()->deltaTimerInit();
 }
@@ -595,7 +607,6 @@ void Game::updateMouseTarget()
     if (world_.agents.empty()) {
         return;
     }
-
     int mouseX, mouseY;
     SDL_GetMouseState(&mouseX, &mouseY);
     Vector2 worldPos = screenToWorld(mouseX, mouseY);
@@ -608,7 +619,36 @@ void Game::updateMouseTarget()
         Agent& leader = world_.agents[0];
         leader.target = targetPos;
         leader.hasTarget = true;
+
+        int posX;
+        int posY;
+
+        world_.worldToTile(leader.position, posX, posY);
+
+		_startPos = leader.position;
+		_endPos = targetPos;
+
+        _pathResult = _pathsMethods[_pathsMethodIndex]->Find(Tiles{ posX, posY }, Tiles{ tileX, tileY }, world_);
+        DebugPath();
     }
+}
+
+void Game::DebugPath()
+{
+    if (_pathResult.isFound)
+    {
+        std::cout << "Path Type:" << _pathsMethods[_pathsMethodIndex]->GetPathType() << std::endl;
+        std::cout << "Path cost:" << _pathResult._cost << std::endl;
+        std::cout << "Path Nodes explored:" << _pathResult._exploredNodes << std::endl;
+        std::cout << "Path time:" << _pathResult.time << std::endl;
+        std::cout << "Path path Size:" << _pathResult._path.size() << std::endl;
+        std::cout << "Path is found:" << _pathResult.isFound << std::endl;
+        std::cout << std::endl;
+    }
+    else
+        std::cout << "Path not found" << std::endl;
+
+    PaintPath();
 }
 
 void Game::processInput()
@@ -642,7 +682,7 @@ void Game::processInput()
             Renderer::Instance()->refreshWindowSize();
         }
         else if (event.type == SDL_KEYUP &&
-                 (event.key.keysym.scancode == SDL_SCANCODE_F1 || event.key.keysym.scancode == SDL_SCANCODE_I)) {
+                 (event.key.keysym.scancode == SDL_SCANCODE_F1)) {
             // I is a second binding alongside F1 - on plenty of laptops F1 is
             // a media/brightness key by default (needs Fn+F1 for the actual
             // F1 keycode) and silently does nothing otherwise, so debug mode
@@ -696,6 +736,85 @@ void Game::processInput()
             _army.ResetWeights();
             std::cout << "Reset Weights";
         }
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_U) {
+            _pathsMethodIndex = 0;
+            std::cout << "Using BFS" << std::endl;
+            std::cout << std::endl;
+
+            Agent& leader = world_.agents[0];
+            leader.position = _startPos;
+            leader.hasTarget = true;
+            int posX;
+            int posY;
+
+            int TileX;
+            int TileY;
+            world_.worldToTile(leader.position, posX, posY);
+            world_.worldToTile(leader.target, TileX, TileY);
+
+            _pathResult = _pathsMethods[_pathsMethodIndex]->Find(Tiles{ posX, posY }, Tiles{ TileX, TileY }, world_);
+            DebugPath();
+        }
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_I) {
+            _pathsMethodIndex = 1;
+            std::cout << "Using Dijkstra" << std::endl;
+			std::cout << std::endl;
+
+            Agent& leader = world_.agents[0];
+            leader.position = _startPos;
+            leader.hasTarget = true;
+            int posX;
+            int posY;
+
+            int TileX;
+            int TileY;
+
+            world_.worldToTile(leader.position, posX, posY);
+            world_.worldToTile(leader.target, TileX, TileY);
+
+            _pathResult = _pathsMethods[_pathsMethodIndex]->Find(Tiles{ posX, posY }, Tiles{ TileX, TileY }, world_);
+            DebugPath();
+        }
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_O) {
+            _pathsMethodIndex = 2;
+            std::cout << "Using A*" << std::endl;
+            std::cout << std::endl;
+
+            Agent& leader = world_.agents[0];
+            leader.position = _startPos;
+            leader.hasTarget = true;
+            int posX;
+            int posY;
+
+            int TileX;
+            int TileY;
+
+            world_.worldToTile(leader.position, posX, posY);
+            world_.worldToTile(leader.target, TileX, TileY);
+
+            _pathResult = _pathsMethods[_pathsMethodIndex]->Find(Tiles{ posX, posY }, Tiles{ TileX, TileY }, world_);
+            DebugPath();
+        }
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_P) {
+            _pathsMethodIndex = 3;
+			std::cout << "Using Greedy" << std::endl;
+            std::cout << std::endl;
+
+            Agent& leader = world_.agents[0];
+            leader.position = _startPos;
+            leader.hasTarget = true;
+            int posX;
+            int posY;
+
+            int TileX;
+            int TileY;
+
+            world_.worldToTile(leader.position, posX, posY);
+            world_.worldToTile(leader.target, TileX, TileY);
+
+            _pathResult = _pathsMethods[_pathsMethodIndex]->Find(Tiles{ posX, posY }, Tiles{ TileX, TileY }, world_);
+			DebugPath();
+        }
         else if (event.type == SDL_MOUSEWHEEL) {
             // Zoom around the screen centre, not whatever tile the mouse
             // happens to be over (that could be anywhere, including past the
@@ -718,6 +837,18 @@ void Game::processInput()
             updateMouseTarget();
         }
     }
+}
+
+void Game::PaintPath()
+{
+    world_.agents[0].clearInfluence();
+
+    for(int i = 0; i < _pathResult._explorationOrder.size(); i++)
+    {
+        int tileX = _pathResult._explorationOrder[i].x;
+        int tileY = _pathResult._explorationOrder[i].y;
+        world_.agents[0].setInfluence(tileX, tileY, (i + 1) / (float)_pathResult._exploredNodes);
+	}
 }
 
 void Game::update(float dt)

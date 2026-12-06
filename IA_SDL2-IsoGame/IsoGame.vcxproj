@@ -87,6 +87,9 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="engine\APuntero.cpp" />
+    <ClCompile Include="engine\BFS.cpp" />
+    <ClCompile Include="engine\Dijkstra.cpp" />
     <ClCompile Include="engine\Alignment.cpp" />
     <ClCompile Include="engine\Army.cpp" />
     <ClCompile Include="engine\Arrive.cpp" />
@@ -97,6 +100,7 @@
     <ClCompile Include="engine\Seek.cpp" />
     <ClCompile Include="engine\Separation.cpp" />
     <ClCompile Include="engine\WeightedBlending.cpp" />
+    <ClCompile Include="engine\Greedy.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="core\deltatimer.cpp" />
     <ClCompile Include="core\initclose.cpp" />
@@ -114,6 +118,9 @@
     <ClCompile Include="engine\World.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="engine\BFS.hpp" />
+    <ClInclude Include="engine\APuntero.hpp" />
+    <ClInclude Include="engine\Dijkstra.hpp" />
     <ClInclude Include="engine\Alignment.hpp" />
     <ClInclude Include="engine\Army.hpp" />
     <ClInclude Include="engine\CompositeBehavior.hpp" />
@@ -226,6 +233,7 @@
     <ClInclude Include="external\SDL2\include\SDL2\SDL_version.h" />
     <ClInclude Include="external\SDL2\include\SDL2\SDL_video.h" />
     <ClInclude Include="external\SDL2\include\SDL2\SDL_vulkan.h" />
+    <ClInclude Include="engine\Greedy.hpp" />
     <ClInclude Include="iso\isoEngine.hpp" />
     <ClInclude Include="iso\isoMap.hpp" />
     <ClInclude Include="engine\Agent.hpp" />

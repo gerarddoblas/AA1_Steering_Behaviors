@@ -73,6 +73,10 @@
     <ClCompile Include="engine\PrioritizedList.cpp" />
     <ClCompile Include="engine\Army.cpp" />
     <ClCompile Include="engine\PathFinding.cpp" />
+    <ClCompile Include="engine\Dijkstra.cpp" />
+    <ClCompile Include="engine\APuntero.cpp" />
+    <ClCompile Include="engine\Greedy.cpp" />
+    <ClCompile Include="engine\BFS.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="core\deltatimer.hpp">
@@ -243,6 +247,10 @@
     <ClInclude Include="engine\Tiles.hpp" />
     <ClInclude Include="engine\PathFindingResult.hpp" />
     <ClInclude Include="engine\Node.hpp" />
+    <ClInclude Include="engine\Dijkstra.hpp" />
+    <ClInclude Include="engine\APuntero.hpp" />
+    <ClInclude Include="engine\Greedy.hpp" />
+    <ClInclude Include="engine\BFS.hpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="data\maps\demo.map">

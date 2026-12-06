@@ -7,6 +7,7 @@
 #include "../core/texture_pool.hpp"
 #include "../iso/isoEngine.hpp"
 #include "Army.hpp"
+#include "PathFinding.hpp"
 
 // FILE: the runtime - owns the isometric engine, texture pool and World; runs
 // input -> update -> render. Only place that knows both the AI-facing World
@@ -129,6 +130,17 @@ private:
     bool         showGrid_  = false;   // G: code-drawn corner-dot tile grid
     size_t       selectedAgentIndex_ = 0;   // Left/Right: which agent Click targets / F1 inspects
     Army _army;
+    //Paths
+    std::vector<PathFinding*> _pathsMethods;
+	int _pathsMethodIndex = 0;
+	PathFindingResult _pathResult;
+
+	Vector2 _startPos;
+	Vector2 _endPos;
+    bool _isRepeat = true;
+    void DebugPath();
+    void PaintPath();
+
 };
 
 #endif // ENGINE_GAME_HPP
