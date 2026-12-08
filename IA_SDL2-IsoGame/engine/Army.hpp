@@ -8,6 +8,7 @@
 #include "Alignment.hpp"
 #include "WeightedBlending.hpp"
 #include "PrioritizedList.hpp"
+#include "PathFollowing.hpp"
 
 class Army
 {
@@ -17,15 +18,27 @@ public:
 	Army& operator=(const Army&) = delete;
 	void Update(std::vector<Agent>& _agents, float dt);
 
-	void ExaggerateSeek(float factor=5.0f);
+	void ExaggerateSeek(float factor = 5.0f);
 	void ExaggerateArrive(float factor = 5.0f);
 	void ExaggerateSeparation(float factor = 5.0f);
 	void ExaggerateAlignment(float factor = 5.0f);
 	void ExaggerateCohesion(float factor = 5.0f);
 	void ResetWeights();
 
+	//AA3 - Tasca 3
+	//Rep el PathFollowing (el crea el Game) i munta els composites que el fan servir
+	void SetPathFollowing(PathFollowing* pathFollowing);
+	//Tecla U: alterna entre PathFollowing i el comportament de l'AA1
+	void TogglePathFollowing() { _usePathFollowing = !_usePathFollowing; }
+	bool IsUsingPathFollowing() const { return _usePathFollowing; }
+
 private:
 	Vector2 FormationSlot(const Agent& leader, size_t i) const;
+	//Mode PathFollowing actiu i amb un cami valid
+	bool IsPathMode() const;
+	//Aplica los pesos actuales a todos los WeightedBlending con SetWeight (sin reconstruirlos)
+	void ApplyWeights();
+	void UpdatePathMode(std::vector<Agent>& agents);
 
 	std::vector<Agent*> _agents;
 	//Steering Variables
@@ -71,4 +84,14 @@ private:
 	PrioritizedList _nearPriority{ _priorityThreshold };
 	PrioritizedList _leaderFar{ _priorityThreshold };
 	PrioritizedList _leaderNear{ _priorityThreshold };
+
+	//PathFollowing (AA3 - Tasca 3)
+	PathFollowing* _pathFollowing = nullptr;
+	bool _usePathFollowing = false;
+	float _pathWeight = 1.2f;
+	//Seguidors: flocking + seguir el cami, amb separacio d'emergencia per davant
+	WeightedBlending _pathBlend;
+	PrioritizedList _pathPriority{ _priorityThreshold };
+	//Lider: nomes segueix el cami, amb separacio d'emergencia per davant
+	PrioritizedList _leaderPath{ _priorityThreshold };
 };

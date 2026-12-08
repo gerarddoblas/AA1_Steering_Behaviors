@@ -31,6 +31,45 @@ Army::Army()
 	_leaderNear.Add(&_arriveBehavior);
 }
 
+void Army::SetPathFollowing(PathFollowing* pathFollowing)
+{
+	if (pathFollowing == nullptr || _pathFollowing != nullptr)
+		return; //Nomes es munta una vegada
+	_pathFollowing = pathFollowing;
+
+	//Seguidors: el mateix flocking de l'AA1 + el PathFollowing en lloc del Seek/Arrive
+	_pathBlend.Add(&_flocking, _flockingWeight);
+	_pathBlend.Add(_pathFollowing, _pathWeight);
+
+	_pathPriority.Add(&_emergencySeparation);
+	_pathPriority.Add(&_pathBlend);
+
+	//Lider: com _leaderFar/_leaderNear pero amb el PathFollowing en lloc del Seek/Arrive
+	_leaderPath.Add(&_emergencySeparation);
+	_leaderPath.Add(_pathFollowing);
+}
+
+bool Army::IsPathMode() const
+{
+	return _usePathFollowing && _pathFollowing != nullptr && _pathFollowing->HasPath();
+}
+
+void Army::UpdatePathMode(std::vector<Agent>& agents)
+{
+	Agent& leader = agents[0];
+	//Quan el lider acaba el cami, deixa de tenir target (igual que a l'AA1)
+	if (leader.hasTarget && _pathFollowing->IsFinished(leader))
+		leader.hasTarget = false;
+
+	//Tot l'exercit segueix el mateix cami; cada agent porta el seu progres dins del PathFollowing
+	for (size_t i = 0; i < agents.size(); ++i)
+	{
+		SteeringBehavior* pathSteering = (i == 0) ? (SteeringBehavior*)&_leaderPath : (SteeringBehavior*)&_pathPriority;
+		if (agents[i].GetSteering() != pathSteering)
+			agents[i].SetSteering(pathSteering);
+	}
+}
+
 Vector2 Army::FormationSlot(const Agent& leader, size_t i) const
 {
 	const float row = (float)((i + 1) / 2);
@@ -61,6 +100,13 @@ void Army::Update(std::vector<Agent>& agents, float dt)
 	{
 		agent.SetAgents(_agents);
 	}
+	//AA3: si el PathFollowing esta actiu (tecla U) i hi ha cami, es fa servir i no el codi de l'AA1
+	if (IsPathMode())
+	{
+		UpdatePathMode(agents);
+		return;
+	}
+
 	//Se asigna un lider
 	Agent& leader = agents[0];
 
@@ -105,7 +151,9 @@ void Army::Update(std::vector<Agent>& agents, float dt)
 		SteeringBehavior* near = (i == 0) ? (SteeringBehavior*)&_leaderNear : (SteeringBehavior*)&_nearPriority;
 		//Se eligen lalista del lider y la de los seguidores
 
-		if (agent.GetSteering() == nullptr)
+		//Si no tiene steering o venia del modo PathFollowing, vuelve al de lejos
+		if (agent.GetSteering() == nullptr ||
+			agent.GetSteering() == &_leaderPath || agent.GetSteering() == &_pathPriority)
 			agent.SetSteering(far);
 
 		if (!agent.hasTarget)
@@ -125,61 +173,60 @@ void Army::Update(std::vector<Agent>& agents, float dt)
 	}
 }
 
+void Army::ApplyWeights()
+{
+	//Los composites se construyen una sola vez (constructor y SetPathFollowing).
+	//Para cambiar un peso basta con SetWeight: no hace falta recrear los WeightedBlending
+	//ni volver a anadir los hijos, y los punteros que otros composites tienen a ellos siguen validos.
+	_flocking.SetWeight(&_separation, _separationWeight);
+	_flocking.SetWeight(&_alignmentBehavior, _alignmentWeight);
+	_flocking.SetWeight(&_cohesionBehavior, _cohesionWeight);
+
+	_farBlend.SetWeight(&_flocking, _flockingWeight);
+	_farBlend.SetWeight(&_seekBehavior, _goalWeight);
+
+	_nearBlend.SetWeight(&_flocking, _flockingWeight);
+	_nearBlend.SetWeight(&_arriveBehavior, _goalWeight);
+
+	//PathFollowing (si aun no se ha anadido, SetWeight no encuentra el hijo y no hace nada)
+	_pathBlend.SetWeight(&_flocking, _flockingWeight);
+	_pathBlend.SetWeight(_pathFollowing, _pathWeight);
+}
+
 void Army::ExaggerateSeek(float factor) {
 	ResetWeights();
-	_goalWeight *= factor;
-
-	// Recreamos el farBlend asignándole los nuevos valores directamente
-	_farBlend = WeightedBlending();
-	_farBlend.Add(&_flocking, _flockingWeight);
-	_farBlend.Add(&_seekBehavior, _goalWeight);
+	//Solo el Seek del blend de lejos (el Arrive comparte _goalWeight, por eso no se usa ApplyWeights)
+	_farBlend.SetWeight(&_seekBehavior, _goalWeight * factor);
+	//En modo PathFollowing, el "objetivo" es el camino
+	_pathBlend.SetWeight(_pathFollowing, _pathWeight * factor);
 }
 
 void Army::ExaggerateArrive(float factor) {
 	ResetWeights();
 	_slowRadiusArrive *= factor;
-	_goalWeight *= factor;
-
-	// Actualizamos el Arrive con el nuevo radio de frenado
+	//Se reasigna el objeto (misma direccion de memoria), los composites siguen apuntando a el
 	_arriveBehavior = Arrive{ _slowRadiusArrive, _stopRadiusArrive };
-
-	_nearBlend = WeightedBlending();
-	_nearBlend.Add(&_flocking, _flockingWeight);
-	_nearBlend.Add(&_arriveBehavior, _goalWeight);
+	_nearBlend.SetWeight(&_arriveBehavior, _goalWeight * factor);
 }
 
 void Army::ExaggerateSeparation(float factor) {
 	ResetWeights();
-	_separationWeight *= factor;
 	_separationRadius *= factor;
-
-	// Actualizamos el comportamiento de separación con el nuevo radio
+	_separationWeight *= factor;
 	_separation = Separation{ _separationRadius };
-
-	_flocking = WeightedBlending();
-	_flocking.Add(&_separation, _separationWeight);
-	_flocking.Add(&_alignmentBehavior, _alignmentWeight);
-	_flocking.Add(&_cohesionBehavior, _cohesionWeight);
+	_flocking.SetWeight(&_separation, _separationWeight);
 }
 
 void Army::ExaggerateAlignment(float factor) {
 	ResetWeights();
 	_alignmentWeight *= factor;
-
-	_flocking = WeightedBlending();
-	_flocking.Add(&_separation, _separationWeight);
-	_flocking.Add(&_alignmentBehavior, _alignmentWeight);
-	_flocking.Add(&_cohesionBehavior, _cohesionWeight);
+	_flocking.SetWeight(&_alignmentBehavior, _alignmentWeight);
 }
 
 void Army::ExaggerateCohesion(float factor) {
 	ResetWeights();
 	_cohesionWeight *= factor;
-
-	_flocking = WeightedBlending();
-	_flocking.Add(&_separation, _separationWeight);
-	_flocking.Add(&_alignmentBehavior, _alignmentWeight);
-	_flocking.Add(&_cohesionBehavior, _cohesionWeight);
+	_flocking.SetWeight(&_cohesionBehavior, _cohesionWeight);
 }
 
 void Army::ResetWeights() {
@@ -188,27 +235,19 @@ void Army::ResetWeights() {
 	_cohesionWeight = 0.8f;
 	_flockingWeight = 1.0f;
 	_goalWeight = 1.2f;
+	_pathWeight = 1.2f;
 	_slowRadiusArrive = 250.0f;
 	_stopRadiusArrive = 20.0f;
 	_separationRadius = 80.0f;
 	_alignmentRadius = 192.f;
 	_cohesionRadius = 256.f;
 
-	// Reinicializamos los comportamientos a sus radios originales
+	//Se reinicializan los comportamientos con sus radios originales
+	//(se reasigna el objeto, no cambia su direccion, asi que los composites siguen siendo validos)
 	_arriveBehavior = Arrive{ _slowRadiusArrive, _stopRadiusArrive };
 	_separation = Separation{ _separationRadius };
+	_alignmentBehavior = Alignment{ _alignmentRadius };
+	_cohesionBehavior = Cohesion{ _cohesionRadius };
 
-	// Recreamos los blends limpios desde cero
-	_flocking = WeightedBlending();
-	_flocking.Add(&_separation, _separationWeight);
-	_flocking.Add(&_alignmentBehavior, _alignmentWeight);
-	_flocking.Add(&_cohesionBehavior, _cohesionWeight);
-
-	_farBlend = WeightedBlending();
-	_farBlend.Add(&_flocking, _flockingWeight);
-	_farBlend.Add(&_seekBehavior, _goalWeight);
-
-	_nearBlend = WeightedBlending();
-	_nearBlend.Add(&_flocking, _flockingWeight);
-	_nearBlend.Add(&_arriveBehavior, _goalWeight);
+	ApplyWeights();
 }

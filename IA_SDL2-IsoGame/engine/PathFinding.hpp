@@ -4,6 +4,7 @@
 #include"Tiles.hpp"
 #include"PathFindingResult.hpp"
 #include"vector"
+#include <cmath>
 
 enum class PathFindingType
 {
@@ -17,6 +18,8 @@ enum class PathFindingType
 class PathFinding
 {
 public:
+	//Destructor virtual: Game fa delete dels algorismes a traves de PathFinding*
+	virtual ~PathFinding() = default;
 	PathFindingResult Find(Tiles start, Tiles objective, World& world);
 	//Serveix per no repteri el calcul de la heuristica, ja que s'utilitza el mateix a A* i a Greedy
 	float OctilDistance(Tiles a, Tiles b);

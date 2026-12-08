@@ -77,6 +77,7 @@
     <ClCompile Include="engine\APuntero.cpp" />
     <ClCompile Include="engine\Greedy.cpp" />
     <ClCompile Include="engine\BFS.cpp" />
+    <ClCompile Include="engine\PathFollowing.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="core\deltatimer.hpp">
@@ -251,6 +252,7 @@
     <ClInclude Include="engine\APuntero.hpp" />
     <ClInclude Include="engine\Greedy.hpp" />
     <ClInclude Include="engine\BFS.hpp" />
+    <ClInclude Include="engine\PathFollowing.hpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="data\maps\demo.map">
