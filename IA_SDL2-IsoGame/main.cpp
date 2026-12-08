@@ -118,7 +118,7 @@ int main(int argc, char *argv[])
     Logger::Instance()->setLoggerDirectory("logs");
     Logger::Instance()->deleteLog("runlog.txt");
 
-    const char *kMapPath = "data/maps/demo.map";
+    const char *kMapPath = "data/maps/aa3_utrap.map";
     warnIfAssetsMissing(kMapPath);
 
     initSDL((char *)"IsoEngine - AI Sandbox", !wantsWindowed(argc, argv));
