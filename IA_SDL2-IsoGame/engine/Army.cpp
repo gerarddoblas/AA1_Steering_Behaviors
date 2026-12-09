@@ -56,17 +56,26 @@ bool Army::IsPathMode() const
 
 void Army::UpdatePathMode(std::vector<Agent>& agents)
 {
-	Agent& leader = agents[0];
-	//Quan el lider acaba el cami, deixa de tenir target (igual que a l'AA1)
+	(void)agents;
+
+	if (_agents.empty())
+		return;
+
+	Agent& leader = *_agents[0];
+
 	if (leader.hasTarget && _pathFollowing->IsFinished(leader))
 		leader.hasTarget = false;
 
-	//Tot l'exercit segueix el mateix cami; cada agent porta el seu progres dins del PathFollowing
-	for (size_t i = 0; i < agents.size(); ++i)
+	for (size_t i = 0; i < _agents.size(); ++i)
 	{
-		SteeringBehavior* pathSteering = (i == 0) ? (SteeringBehavior*)&_leaderPath : (SteeringBehavior*)&_pathPriority;
-		if (agents[i].GetSteering() != pathSteering)
-			agents[i].SetSteering(pathSteering);
+		Agent& agent = *_agents[i];
+
+		SteeringBehavior* pathSteering =
+			(i == 0) ? (SteeringBehavior*)&_leaderPath
+			: (SteeringBehavior*)&_pathPriority;
+
+		if (agent.GetSteering() != pathSteering)
+			agent.SetSteering(pathSteering);
 	}
 }
 
@@ -86,21 +95,29 @@ Vector2 Army::FormationSlot(const Agent& leader, size_t i) const
 void Army::Update(std::vector<Agent>& agents, float dt)
 {
 	(void)dt;
-	if (agents.empty())
-		return;
 
 	_agents.clear();
-	//Se limpia el vector de Agents para que no de problemas y se vuelve a regenar
+
+	// Guardar únicamente los agentes azules
 	for (Agent& agent : agents)
 	{
-		_agents.push_back(&agent);
+		if (agent.team == Team::BLUE)
+		{
+			_agents.push_back(&agent);
+		}
 	}
-	//Luego a cada agent se le añade el vector de agents anteriormente rellenado
-	for (Agent& agent : agents)
+
+	// Si no hay agentes azules, no hay formación
+	if (_agents.empty())
+		return;
+
+	// Asignar a cada agente azul el vector de compañeros
+	for (Agent* agent : _agents)
 	{
-		agent.SetAgents(_agents);
+		agent->SetAgents(_agents);
 	}
-	//AA3: si el PathFollowing esta actiu (tecla U) i hi ha cami, es fa servir i no el codi de l'AA1
+
+	// Modo PathFollowing
 	if (IsPathMode())
 	{
 		UpdatePathMode(agents);
@@ -108,7 +125,10 @@ void Army::Update(std::vector<Agent>& agents, float dt)
 	}
 
 	//Se asigna un lider
-	Agent& leader = agents[0];
+	if (_agents.empty())
+		return;
+
+	Agent& leader = *_agents[0];
 
 	if (leader.hasTarget)
 	{
@@ -122,9 +142,9 @@ void Army::Update(std::vector<Agent>& agents, float dt)
 		}
 	}
 	//Se el asigna el seguir al lider si este a hecho un click, si no se iran a la formación si detectan que están lo suficientemente cerca de otros minions.
-	for (size_t i = 1; i < agents.size(); ++i)
+	for (size_t i = 1; i < _agents.size(); ++i)
 	{
-		Agent& follower = agents[i];
+		Agent& follower = *_agents[i];
 
 		if (!_followLeader)
 		{
@@ -144,9 +164,9 @@ void Army::Update(std::vector<Agent>& agents, float dt)
 			follower.hasTarget = true;
 		}
 	}
-	for (size_t i = 0; i < agents.size(); ++i)
+	for (size_t i = 0; i < _agents.size(); ++i)
 	{
-		Agent& agent = agents[i];
+		Agent& agent = *_agents[i];
 		SteeringBehavior* far = (i == 0) ? (SteeringBehavior*)&_leaderFar : (SteeringBehavior*)&_farPriority;
 		SteeringBehavior* near = (i == 0) ? (SteeringBehavior*)&_leaderNear : (SteeringBehavior*)&_nearPriority;
 		//Se eligen lalista del lider y la de los seguidores
