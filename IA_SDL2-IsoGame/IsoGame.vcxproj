@@ -141,6 +141,7 @@
     <ClInclude Include="engine\Seek.hpp" />
     <ClInclude Include="engine\Separation.hpp" />
     <ClInclude Include="engine\SteeringBehavior.hpp" />
+    <ClInclude Include="engine\Tactical.hpp" />
     <ClInclude Include="engine\Tiles.hpp" />
     <ClInclude Include="engine\TSP.hpp" />
     <ClInclude Include="engine\WeightedBlending.hpp" />

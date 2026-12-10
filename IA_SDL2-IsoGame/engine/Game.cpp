@@ -250,6 +250,15 @@ void Game::init(int mapWidthTiles, int mapHeightTiles, int tileSize)
     _pathFollowing = new PathFollowing(world_, 0.5f * world_.tileSize, 2.0f * world_.tileSize);
     _army.SetPathFollowing(_pathFollowing);
 
+    //Cami propi de la patrulla vermella (mateixos radis que el blau)
+    _redPathFollowing = new PathFollowing(world_, 0.5f * world_.tileSize, 2.0f * world_.tileSize);
+    _army.SetRedPathFollowing(_redPathFollowing);
+
+    //Per defecte: A* (tactic) i PathFollowing actiu
+    _pathsMethodIndex = 2;
+    if (!_army.IsUsingPathFollowing())
+        _army.TogglePathFollowing();
+
     DeltaTimer::Instance()->deltaTimerInit();
 }
 
@@ -261,6 +270,7 @@ Game::~Game()
     for (PathFinding* method : _pathsMethods)
         delete method;
     delete _pathFollowing;
+    delete _redPathFollowing;
 }
 
 void Game::showLoadingScreen(const std::string& what, float progress)
@@ -650,6 +660,7 @@ void Game::updateMouseTarget()
 
         _startPos = leader.position;
         _endPos = targetPos;
+        _tactics.SetGoal(tileX, tileY);   //Trigger: l'objectiu ha canviat
 
         //Si hi ha banderes, el clic planifica la ruta TSP (banderes en ordre optim i despres l'objectiu).
         //Sense banderes, cami directe com sempre.
@@ -667,14 +678,20 @@ void Game::RecalculatePath()
         return;
 
     Agent& leader = *blueLeader;
-    if (!leader.hasTarget)
+    if (!leader.hasTarget || !_tactics.hasGoal)
         return;
 
-    int startX, startY, endX, endY;
+    int startX, startY;
     world_.worldToTile(leader.position, startX, startY);
-    world_.worldToTile(leader.target, endX, endY);
+    const Tiles start{ startX, startY };
+    const Tiles goal{ _tactics.goalX, _tactics.goalY };
 
-    _pathResult = _pathsMethods[_pathsMethodIndex]->Find(Tiles{ startX, startY }, Tiles{ endX, endY }, world_);
+    //A* (index 2) fa servir el cost tactic 1 + w * influencia; la resta son els de la tasca 1
+    if (_pathsMethodIndex == 2)
+        tactical::FindPath(start, goal, world_, leader, _tactics.w, _pathResult);
+    else
+        _pathResult = _pathsMethods[_pathsMethodIndex]->Find(start, goal, world_);
+    _tactics.Remember(_pathResult, leader);
     DebugPath();
 
     //El cami sempre es guarda al PathFollowing; l'Army decideix si el fa servir (tecla U).
@@ -795,6 +812,7 @@ void Game::GoToRouteNode()
     Agent& leader = *blueLeader;
     leader.target = world_.tileCenter(_route[_routeIndex].x, _route[_routeIndex].y);
     leader.hasTarget = true;
+    _tactics.SetGoal(_route[_routeIndex].x, _route[_routeIndex].y);
     RecalculatePath();
 
     std::cout << "Going to node " << (_routeIndex + 1) << "/" << _route.size() << std::endl;
@@ -839,8 +857,6 @@ void Game::DebugPath()
     }
     else
         std::cout << "Path not found" << std::endl;
-
-    PaintPath();
 }
 
 void Game::processInput()
@@ -961,6 +977,14 @@ void Game::processInput()
             //Tasca 2: esborrar banderes
             ClearFlags();
         }
+        else if (event.type == SDL_KEYUP &&
+            (event.key.keysym.scancode == SDL_SCANCODE_UP || event.key.keysym.scancode == SDL_SCANCODE_DOWN)) {
+            //Pes de la influencia a l'A* tactic (0 = A* de la tasca 1)
+            const float delta = (event.key.keysym.scancode == SDL_SCANCODE_UP) ? 1.0f : -1.0f;
+            _tactics.w = std::max(0.0f, _tactics.w + delta);
+            std::cout << "w = " << _tactics.w << std::endl;
+            RecalculatePath();
+        }
         else if (event.type == SDL_MOUSEWHEEL) {
             // Zoom around the screen centre, not whatever tile the mouse
             // happens to be over (that could be anywhere, including past the
@@ -985,26 +1009,70 @@ void Game::processInput()
     }
 }
 
-void Game::PaintPath()
+void Game::UpdateTactics(float dt)
 {
-    Agent* blueLeader = BlueLeader();
-    if (blueLeader == nullptr)
+    //Punts de patrulla vermells (es calculen aqui perque els obstacles del mapa ja hi son)
+    if (_patrolPoints.empty())
+    {
+        const int corners[4][2] = { {1, 1}, {3, 1}, {3, 3}, {1, 3} };
+        for (const auto& c : corners)
+        {
+            const int cx = world_.widthTiles * c[0] / 4;
+            const int cy = world_.heightTiles * c[1] / 4;
+            bool found = false;
+            for (int r = 0; r <= 5 && !found; ++r)
+                for (int y = cy - r; y <= cy + r && !found; ++y)
+                    for (int x = cx - r; x <= cx + r && !found; ++x)
+                        if (world_.inBounds(x, y) && world_.isWalkable(x, y))
+                        {
+                            _patrolPoints.push_back(world_.tileCenter(x, y));
+                            found = true;
+                        }
+        }
+    }
+
+    Agent* leader = BlueLeader();
+    if (leader == nullptr)
         return;
 
-    blueLeader->clearInfluence();
+    //El mapa d'influencia del lider es el de tot l'equip blau: es refa cada frame
+    tactical::BuildInfluence(*leader, world_.agents, world_, Team::RED);
 
-    for (int i = 0; i < _pathResult._explorationOrder.size(); i++)
+    //Ja ha arribat (o no hi ha ordre): no hi ha res a replanificar
+    if (!leader->hasTarget)
     {
-        int tileX = _pathResult._explorationOrder[i].x;
-        int tileY = _pathResult._explorationOrder[i].y;
-        blueLeader->setInfluence(tileX, tileY, (i + 1) / (float)_pathResult._exploredNodes);
+        _tactics.hasGoal = false;
+        return;
+    }
+    if (!_army.IsUsingPathFollowing() || _pathsMethodIndex != 2)
+        return;
+
+    const char* reason = _tactics.CheckTriggers(*leader, world_.agents, world_, Team::RED, dt);
+    if (reason != nullptr)
+    {
+        std::cout << "Replanning: " << reason << std::endl;
+        RecalculatePath();
     }
 }
 
 void Game::update(float dt)
 {
+    UpdateTactics(dt);
     UpdateRoute();
     _army.Update(world_.agents, dt);
+    //A* pla (sense influencia) per a la patrulla vermella: de la posicio del lider vermell al punt actual
+    _army.UpdatePatrol(_patrolPoints, dt, [this](const Vector2& from, const Vector2& to) {
+        int sx, sy, gx, gy;
+        world_.worldToTile(from, sx, sy);
+        world_.worldToTile(to, gx, gy);
+        const Tiles start{ sx, sy };
+        const Tiles goal{ gx, gy };
+        auto result = _pathsMethods[2]->Find(start, goal, world_);   //2 = APuntero (A*)
+        if (!result.isFound)
+            return false;
+        _redPathFollowing->SetPath(result._path);
+        return true;
+        });
 
     float step = iso_->mapScrollSpeed * dt;
 
@@ -1056,7 +1124,9 @@ void Game::render()
         if (selectedAgentIndex_ >= world_.agents.size()) {
             selectedAgentIndex_ = 0;
         }
-        const Agent& inspected = world_.agents[selectedAgentIndex_];
+        //Mapa de l'equip blau (el del lider); sense lider blau, el de l'agent seleccionat
+        const Agent* blueLeader = BlueLeader();
+        const Agent& inspected = blueLeader ? *blueLeader : world_.agents[selectedAgentIndex_];
         float halfW = world_.tileSize * iso_->zoomLevel;
         float halfH = (world_.tileSize * 0.5f) * iso_->zoomLevel;
         for (int y = 0; y < world_.heightTiles; ++y) {

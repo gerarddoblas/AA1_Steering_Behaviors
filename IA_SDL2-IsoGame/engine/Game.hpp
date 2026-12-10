@@ -9,6 +9,7 @@
 #include "Army.hpp"
 #include "PathFinding.hpp"
 #include "PathFollowing.hpp"
+#include "Tactical.hpp"
 #include "TSP.hpp"
 
 // FILE: the runtime - owns the isometric engine, texture pool and World; runs
@@ -141,11 +142,17 @@ private:
     Vector2 _endPos;
     bool _isRepeat = true;
     void DebugPath();
-    void PaintPath();
+    //void PaintPath();
+
+    tactical::State _tactics;
+    std::vector<Vector2> _patrolPoints;
+    void UpdateTactics(float dt);
 
     //AA3 - Tasca 3: PathFollowing de l'exercit
     //Behavior compartit per tot l'exercit (s'afegeix al composite de l'Army)
     PathFollowing* _pathFollowing = nullptr;
+    //PathFollowing de la patrulla vermella (cami propi, calculat amb A* cap al punt de patrulla actual)
+    PathFollowing* _redPathFollowing = nullptr;
     //Calcula el cami del lider fins al seu target amb l'algorisme actual i el passa al PathFollowing
     void RecalculatePath();
     //Lider de l'equip BLAU (primer agent amb team == Team::Blue); nullptr si no n'hi ha

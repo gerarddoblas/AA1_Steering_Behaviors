@@ -50,6 +50,24 @@ void Army::SetPathFollowing(PathFollowing* pathFollowing)
 	_leaderPath.Add(_pathFollowing);
 }
 
+//Cami propi de l'equip VERMELL (patrulla). Es una instancia de PathFollowing a part de la del blau,
+//perque cada equip segueix un cami diferent.
+void Army::SetRedPathFollowing(PathFollowing* pathFollowing)
+{
+	if (pathFollowing == nullptr || _redPathFollowing != nullptr)
+		return;
+	_redPathFollowing = pathFollowing;
+
+	_redPathBlend.Add(&_flocking, _flockingWeight);
+	_redPathBlend.Add(_redPathFollowing, _pathWeight);
+
+	_redPathPriority.Add(&_emergencySeparation);
+	_redPathPriority.Add(&_redPathBlend);
+
+	_redLeaderPath.Add(&_emergencySeparation);
+	_redLeaderPath.Add(_redPathFollowing);
+}
+
 bool Army::IsPathMode() const
 {
 	return _usePathFollowing && _pathFollowing != nullptr && _pathFollowing->HasPath();
@@ -59,6 +77,7 @@ void Army::UpdatePathMode(std::vector<Agent>& agents)
 {
 	(void)agents;
 
+	//El cami es de l'equip BLAU (el que respon al clic)
 	if (_blueAgents.empty())
 		return;
 
@@ -198,6 +217,69 @@ void Army::Update(std::vector<Agent>& agents, float dt)
 	}
 }
 
+//Equip vermell: flocking + PathFollowing sobre un cami d'A* cap a punts de patrulla, en cicle.
+//Abans feien Seek en linia recta cap al punt (sense mirar els obstacles) i per aixo xocaven.
+//planPath(from, to) calcula l'A* i guarda el cami al PathFollowing vermell (retorna false si no n'hi ha).
+//Cal cridar-la despres de Update, que es qui omple _redAgents.
+void Army::UpdatePatrol(const std::vector<Vector2>& points, float dt,
+	const std::function<bool(const Vector2&, const Vector2&)>& planPath)
+{
+	if (_redAgents.empty() || points.empty())
+		return;
+
+	_patrolTimer += dt;
+	_patrolIndex %= points.size();
+
+	Agent& redLeader = *_redAgents[0];
+	bool replan = !_patrolPlanned;   //primer cop: encara no hi ha cami
+
+	//Passa al punt seguent quan el lider hi arriba, quan el PathFollowing diu que ha acabat el cami,
+	//o si porta massa estona encallat
+	const float reach = 64.0f;
+	const float timeout = 15.0f;
+	const bool pathDone = _redPathFollowing != nullptr && _redPathFollowing->HasPath()
+		&& _redPathFollowing->IsFinished(redLeader);
+	if ((points[_patrolIndex] - redLeader.position).length() < reach || pathDone || _patrolTimer > timeout)
+	{
+		_patrolIndex = (_patrolIndex + 1) % points.size();
+		_patrolTimer = 0.0f;
+		replan = true;
+	}
+
+	//Si no hi havia cami (punt inalcancable), es torna a intentar cada 2 s
+	if (!replan && _redPathFollowing != nullptr && !_redPathFollowing->HasPath() && _patrolTimer > 2.0f)
+	{
+		replan = true;
+		_patrolTimer = 0.0f;
+	}
+
+	if (replan && _redPathFollowing != nullptr && planPath)
+	{
+		if (!planPath(redLeader.position, points[_patrolIndex]))
+			_redPathFollowing->ClearPath();
+		_patrolPlanned = true;
+	}
+
+	const bool usePath = _redPathFollowing != nullptr && _redPathFollowing->HasPath();
+
+	for (size_t i = 0; i < _redAgents.size(); ++i)
+	{
+		Agent& agent = *_redAgents[i];
+		agent.SetAgents(_redAgents);
+		agent.target = points[_patrolIndex];
+		agent.hasTarget = true;
+
+		SteeringBehavior* steering;
+		if (usePath)
+			steering = (i == 0) ? (SteeringBehavior*)&_redLeaderPath : (SteeringBehavior*)&_redPathPriority;
+		else //sense cami: comportament antic (Seek)
+			steering = (i == 0) ? (SteeringBehavior*)&_leaderFar : (SteeringBehavior*)&_farPriority;
+
+		if (agent.GetSteering() != steering)
+			agent.SetSteering(steering);
+	}
+}
+
 void Army::ApplyWeights()
 {
 	//Los composites se construyen una sola vez (constructor y SetPathFollowing).
@@ -216,6 +298,8 @@ void Army::ApplyWeights()
 	//PathFollowing (si aun no se ha anadido, SetWeight no encuentra el hijo y no hace nada)
 	_pathBlend.SetWeight(&_flocking, _flockingWeight);
 	_pathBlend.SetWeight(_pathFollowing, _pathWeight);
+	_redPathBlend.SetWeight(&_flocking, _flockingWeight);
+	_redPathBlend.SetWeight(_redPathFollowing, _pathWeight);
 }
 
 void Army::ExaggerateSeek(float factor) {

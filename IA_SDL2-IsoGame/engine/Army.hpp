@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <functional>
 #include "Agent.hpp"
 #include "Seek.hpp"
 #include "Arrive.hpp"
@@ -23,11 +24,16 @@ public:
 	void ExaggerateSeparation(float factor = 5.0f);
 	void ExaggerateAlignment(float factor = 5.0f);
 	void ExaggerateCohesion(float factor = 5.0f);
+	//Patrulla vermella: planPath(from, to) calcula l'A* i el guarda al PathFollowing vermell (false = sense cami)
+	void UpdatePatrol(const std::vector<Vector2>& points, float dt,
+		const std::function<bool(const Vector2&, const Vector2&)>& planPath);
 	void ResetWeights();
 
 	//AA3 - Tasca 3
 	//Rep el PathFollowing (el crea el Game) i munta els composites que el fan servir
 	void SetPathFollowing(PathFollowing* pathFollowing);
+	//PathFollowing propi de l'equip vermell (patrulla)
+	void SetRedPathFollowing(PathFollowing* pathFollowing);
 	//Tecla U: alterna entre PathFollowing i el comportament de l'AA1
 	void TogglePathFollowing() { _usePathFollowing = !_usePathFollowing; }
 	bool IsUsingPathFollowing() const { return _usePathFollowing; }
@@ -39,6 +45,10 @@ private:
 	//Aplica los pesos actuales a todos los WeightedBlending con SetWeight (sin reconstruirlos)
 	void ApplyWeights();
 	void UpdatePathMode(std::vector<Agent>& agents);
+
+	size_t _patrolIndex = 0;
+	float _patrolTimer = 0.0f;
+	bool _patrolPlanned = false;   //ja s'ha planificat el primer cami de patrulla
 
 	std::vector<Agent*> _blueAgents;
 	std::vector<Agent*> _redAgents;
@@ -95,4 +105,10 @@ private:
 	PrioritizedList _pathPriority{ _priorityThreshold };
 	//Lider: nomes segueix el cami, amb separacio d'emergencia per davant
 	PrioritizedList _leaderPath{ _priorityThreshold };
+
+	//PathFollowing de l'equip vermell (patrulla): mateixa estructura que l'blau
+	PathFollowing* _redPathFollowing = nullptr;
+	WeightedBlending _redPathBlend;
+	PrioritizedList _redPathPriority{ _priorityThreshold };
+	PrioritizedList _redLeaderPath{ _priorityThreshold };
 };
