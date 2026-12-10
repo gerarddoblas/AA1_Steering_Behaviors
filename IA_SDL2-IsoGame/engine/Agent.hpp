@@ -29,7 +29,7 @@ public:
     float   maxForce = 2800.0f;       // maximum steering acceleration (units / second^2)
     float   radius   = 16.0f;         // body radius, for later collision / arrival
     float   heading  = 0.0f;          // facing angle in radians (derived from velocity)
-    Team team = Team::BLUE;
+    Team team;
 
     // Current steering target in world-space, and whether one is set. Each
     // agent's own - not shared - so e.g. Game can point different agents at

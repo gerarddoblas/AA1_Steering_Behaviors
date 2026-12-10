@@ -17,8 +17,8 @@ void PathFollowing::SetPath(const std::vector<Tiles>& path)
 		_waypoints.push_back(_world.tileCenter(path[i].x, path[i].y));
 
 	//Si el cami nomes tenia l'inici, el fem servir com a desti
-	if (_waypoints.empty() && !path.empty())
-		_waypoints.push_back(_world.tileCenter(path[0].x, path[0].y));
+	if (_waypoints.size() > 1)
+		_waypoints.push_back(_waypoints.front());
 }
 
 void PathFollowing::ClearPath()
@@ -31,6 +31,13 @@ size_t PathFollowing::UpdateProgress(const Agent& agent) const
 {
 	size_t& index = _progress[&agent]; //Si l'agent no hi era, comenca a 0
 	const size_t last = _waypoints.size() - 1;
+
+	if (index == last &&
+		distance(_waypoints[index], agent.position) < _waypointRadius)
+	{
+		index = 0;
+		return index;
+	}
 
 	while (index < last)
 	{

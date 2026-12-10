@@ -629,6 +629,7 @@ void Game::updateMouseTarget()
     if (world_.inBounds(tileX, tileY)) {
         // Referencia al líder 
         Agent& leader = world_.agents[0];
+
         leader.target = targetPos;
         leader.hasTarget = true;
 

@@ -168,11 +168,11 @@ int main(int argc, char *argv[])
 
         nudgeOffBlockedTile(game.world(), tileX, tileY);
 
-        Agent enemy;
-        enemy.team = Team::RED;
-        enemy.position = game.world().tileCenter(tileX, tileY);
-
-        game.world().agents.push_back(enemy);
+        Agent agent;
+        agent.team = Team::RED;
+        agent.position = game.world().tileCenter(tileX, tileY);
+        paintDemoInfluence(game.world(), agent, tileX, tileY);
+        game.world().agents.push_back(agent);
     }
 
     game.centerCameraOn(game.world().agents[0].position);

@@ -40,7 +40,8 @@ private:
 	void ApplyWeights();
 	void UpdatePathMode(std::vector<Agent>& agents);
 
-	std::vector<Agent*> _agents;
+	std::vector<Agent*> _blueAgents;
+	std::vector<Agent*> _redAgents;
 	//Steering Variables
 	float _slowRadiusArrive = 250.0f;
 	float _stopRadiusArrive = 20.0f;
