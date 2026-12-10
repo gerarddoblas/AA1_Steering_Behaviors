@@ -1,17 +1,15 @@
 #include "WeightedBlending.hpp"
+#include <algorithm>
 
 void WeightedBlending::Add(SteeringBehavior* steering)
 {
-	if(steering != nullptr)
-	{
-		CompositeBehavior::Add(steering);
-		_weights.push_back(1.0f);
-	}
+	//Sin peso explicito, peso 1. Se reutiliza el otro Add para no duplicar codigo.
+	Add(steering, 1.0f);
 }
 
 void WeightedBlending::Add(SteeringBehavior* steering, float weight)
 {
-	if(steering != nullptr)
+	if (steering != nullptr)
 	{
 		CompositeBehavior::Add(steering);
 		_weights.push_back(weight);
@@ -55,7 +53,7 @@ Steering WeightedBlending::GetSteering(const Agent& agent) const
 {
 	Steering result;
 
-	for (int i = 0; i < _children.size(); i++)
+	for (size_t i = 0; i < _children.size(); i++)
 	{
 		//Calculo el steering final del agente combinado con todos los hijos,
 		//Se almacena todos los steering multiplicados por sus pesos
@@ -68,5 +66,8 @@ Steering WeightedBlending::GetSteering(const Agent& agent) const
 }
 
 void WeightedBlending::Clear() {
-	_weights.clear(); 
+	//Hay que vaciar los dos vectores: si solo se vacian los pesos, _children y _weights
+	//se desincronizan y GetSteering lee _weights[i] fuera de rango.
+	_children.clear();
+	_weights.clear();
 }

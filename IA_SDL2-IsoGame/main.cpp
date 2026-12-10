@@ -118,7 +118,7 @@ int main(int argc, char *argv[])
     Logger::Instance()->setLoggerDirectory("logs");
     Logger::Instance()->deleteLog("runlog.txt");
 
-    const char *kMapPath = "data/maps/demo.map";
+    const char *kMapPath = "data/maps/aa3_utrap.map";
     warnIfAssetsMissing(kMapPath);
 
     initSDL((char *)"IsoEngine - AI Sandbox", !wantsWindowed(argc, argv));
@@ -144,11 +144,37 @@ int main(int argc, char *argv[])
         int tileY = centerY + offset[1];
         nudgeOffBlockedTile(game.world(), tileX, tileY);
         Agent agent;
+        agent.team = Team::BLUE;
         agent.position = game.world().tileCenter(tileX, tileY);
         paintDemoInfluence(game.world(), agent, tileX, tileY);
         game.world().agents.push_back(agent);
         game.world().addObject(ObjectType::Tree, tileX+5, tileY, 0);
     }
+    // Crear equipo rojo
+    const int redOffsets[3][2] = {
+        { 12, 12 },
+        { 14, 12 },
+        { 12, 14 }
+    };
+
+    for (const auto& offset : redOffsets)
+    {
+        int tileX = centerX + offset[0];
+        int tileY = centerY + offset[1];
+
+        // Evitar salir del mapa
+        tileX = std::max(0, std::min(tileX, game.world().widthTiles - 1));
+        tileY = std::max(0, std::min(tileY, game.world().heightTiles - 1));
+
+        nudgeOffBlockedTile(game.world(), tileX, tileY);
+
+        Agent agent;
+        agent.team = Team::RED;
+        agent.position = game.world().tileCenter(tileX, tileY);
+        paintDemoInfluence(game.world(), agent, tileX, tileY);
+        game.world().agents.push_back(agent);
+    }
+
     game.centerCameraOn(game.world().agents[0].position);
 
     // ... and run. Move the mouse; the agents seek the tile under it,

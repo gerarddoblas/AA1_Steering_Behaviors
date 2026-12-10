@@ -1,8 +1,9 @@
 #include "CompositeBehavior.hpp"
+#include <algorithm>
 
 void CompositeBehavior::Add(SteeringBehavior* steering)
 {
-	if(steering != nullptr)
+	if (steering != nullptr)
 		_children.push_back(steering);
 }
 

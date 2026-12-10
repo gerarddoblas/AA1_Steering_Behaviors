@@ -10,6 +10,11 @@
 #include "../core/texture.hpp"
 #include "../core/deltatimer.hpp"
 #include "../core/logger.hpp"
+#include "BFS.hpp"
+#include "Dijkstra.hpp"
+#include "APuntero.hpp"
+#include "Greedy.hpp"
+#include "PathFollowing.hpp"
 #include <SDL2/SDL.h>
 #include <string>
 #include <cmath>
@@ -18,56 +23,59 @@
 #include <vector>
 #include <algorithm>
 #include <iostream>
+#include <fstream>
+#include <random>
+#include <limits>
 
 namespace {
 
-// Cheap integer hash (no state, no lookup table) used to derive per-tile
-// ground variation deterministically from tile coordinates alone - the same
-// tile always looks the same, with nothing stored per-tile.
-uint32_t hashTile(int x, int y, uint32_t seed)
-{
-    uint32_t h = (uint32_t)(x * 374761393) ^ (uint32_t)(y * 668265263) ^ seed;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return h ^ (h >> 16);
-}
-
-// Ground is a single flat colour, code-drawn (no texture): a dark olive,
-// with the grid dots a clearly lighter step of the same hue so they stay
-// legible against the ground's own per-tile jitter.
-const SDL_Color kGroundBase = { 0x48, 0x53, 0x3F, 255 };
-const SDL_Color kGridColor  = { 0x6B, 0x7C, 0x5E, 255 };
-
-Uint8 clampByte(int v) { return (Uint8)std::max(0, std::min(255, v)); }
-
-// One asset's worth of flatness fixed by maths: +/-3 luminance per tile so
-// the ground isn't a single dead-flat colour, with zero extra art.
-SDL_Color jitteredGroundColor(int tx, int ty)
-{
-    int jitter = (int)(hashTile(tx, ty, 0) % 7) - 3;   // -3..+3
-    return SDL_Color{ clampByte(kGroundBase.r + jitter),
-                       clampByte(kGroundBase.g + jitter),
-                       clampByte(kGroundBase.b + jitter), 255 };
-}
-
-// A handful of decals (cracks / worn patches) scattered across the map by
-// the same per-tile hash - variety without a second art asset.
-// `decalModulus` is chosen so roughly 8 tiles map-wide get one, regardless
-// of map size.
-void drawDecal(int tx, int ty, int sx, int sy, float halfW, float halfH, int decalModulus)
-{
-    if (hashTile(tx, ty, 0xD3CA1u) % decalModulus != 0) {
-        return;
+    // Cheap integer hash (no state, no lookup table) used to derive per-tile
+    // ground variation deterministically from tile coordinates alone - the same
+    // tile always looks the same, with nothing stored per-tile.
+    uint32_t hashTile(int x, int y, uint32_t seed)
+    {
+        uint32_t h = (uint32_t)(x * 374761393) ^ (uint32_t)(y * 668265263) ^ seed;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return h ^ (h >> 16);
     }
-    SDL_Renderer *r = Renderer::Instance()->getRenderer();
-    int kind = (int)(hashTile(tx, ty, 0xF00Du) % 2);
-    // EXTEND: add a new decal kind here (bump the % 2 above to match the new
-    // case count) - each case just needs to draw around (sx, sy) at a scale
-    // relative to halfW/halfH so it stays proportional to the tile size.
-    switch (kind) {
+
+    // Ground is a single flat colour, code-drawn (no texture): a dark olive,
+    // with the grid dots a clearly lighter step of the same hue so they stay
+    // legible against the ground's own per-tile jitter.
+    const SDL_Color kGroundBase = { 0x48, 0x53, 0x3F, 255 };
+    const SDL_Color kGridColor = { 0x6B, 0x7C, 0x5E, 255 };
+
+    Uint8 clampByte(int v) { return (Uint8)std::max(0, std::min(255, v)); }
+
+    // One asset's worth of flatness fixed by maths: +/-3 luminance per tile so
+    // the ground isn't a single dead-flat colour, with zero extra art.
+    SDL_Color jitteredGroundColor(int tx, int ty)
+    {
+        int jitter = (int)(hashTile(tx, ty, 0) % 7) - 3;   // -3..+3
+        return SDL_Color{ clampByte(kGroundBase.r + jitter),
+                           clampByte(kGroundBase.g + jitter),
+                           clampByte(kGroundBase.b + jitter), 255 };
+    }
+
+    // A handful of decals (cracks / worn patches) scattered across the map by
+    // the same per-tile hash - variety without a second art asset.
+    // `decalModulus` is chosen so roughly 8 tiles map-wide get one, regardless
+    // of map size.
+    void drawDecal(int tx, int ty, int sx, int sy, float halfW, float halfH, int decalModulus)
+    {
+        if (hashTile(tx, ty, 0xD3CA1u) % decalModulus != 0) {
+            return;
+        }
+        SDL_Renderer* r = Renderer::Instance()->getRenderer();
+        int kind = (int)(hashTile(tx, ty, 0xF00Du) % 2);
+        // EXTEND: add a new decal kind here (bump the % 2 above to match the new
+        // case count) - each case just needs to draw around (sx, sy) at a scale
+        // relative to halfW/halfH so it stays proportional to the tile size.
+        switch (kind) {
         case 0: {   // crack: a short dark zigzag
             SDL_SetRenderDrawColor(r, 0x2E, 0x36, 0x28, 255);
             int x0 = sx - (int)(halfW * 0.3f), y0 = sy;
-            int x1 = sx,                       y1 = sy - (int)(halfH * 0.25f);
+            int x1 = sx, y1 = sy - (int)(halfH * 0.25f);
             int x2 = sx + (int)(halfW * 0.3f), y2 = sy + (int)(halfH * 0.15f);
             SDL_RenderDrawLine(r, x0, y0, x1, y1);
             SDL_RenderDrawLine(r, x1, y1, x2, y2);
@@ -78,108 +86,145 @@ void drawDecal(int tx, int ty, int sx, int sy, float halfW, float halfH, int dec
             DebugDraw::filledDiamond(sx, sy, (int)(halfW * 0.4f), (int)(halfH * 0.4f), patch);
             break;
         }
+        }
     }
-}
 
-// A single grid corner dot, faded out with distance from the cursor so the
-// grid reads as a subtle cursor-local aid rather than a permanent overlay.
-void drawGridDot(int sx, int sy, int mouseX, int mouseY)
-{
-    float dx = (float)(sx - mouseX);
-    float dy = (float)(sy - mouseY);
-    float dist = std::sqrt(dx * dx + dy * dy);
-    const float fadeRadius = 700.0f;
-    float t = 1.0f - std::min(dist / fadeRadius, 1.0f);   // 1 near cursor, 0 far away
-    Uint8 alpha = (Uint8)(t * 255.0f);
-    if (alpha == 0) {
-        return;
+    // A single grid corner dot, faded out with distance from the cursor so the
+    // grid reads as a subtle cursor-local aid rather than a permanent overlay.
+    void drawGridDot(int sx, int sy, int mouseX, int mouseY)
+    {
+        float dx = (float)(sx - mouseX);
+        float dy = (float)(sy - mouseY);
+        float dist = std::sqrt(dx * dx + dy * dy);
+        const float fadeRadius = 700.0f;
+        float t = 1.0f - std::min(dist / fadeRadius, 1.0f);   // 1 near cursor, 0 far away
+        Uint8 alpha = (Uint8)(t * 255.0f);
+        if (alpha == 0) {
+            return;
+        }
+        SDL_Renderer* r = Renderer::Instance()->getRenderer();
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, kGridColor.r, kGridColor.g, kGridColor.b, alpha);
+        SDL_Rect dot = { sx - 2, sy - 2, 4, 4 };
+        SDL_RenderFillRect(r, &dot);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
     }
-    SDL_Renderer *r = Renderer::Instance()->getRenderer();
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(r, kGridColor.r, kGridColor.g, kGridColor.b, alpha);
-    SDL_Rect dot = { sx - 2, sy - 2, 4, 4 };
-    SDL_RenderFillRect(r, &dot);
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
-}
 
-// Character art: the "FREE Animated Isometric Hero" pack (data/x180p_Spritesheets).
-// 16 facing directions at a 22.5-degree step, each direction its own pair of
-// files - a Body sheet and a separate Shadow sheet sharing the same frame
-// grid - per animation set. Frames are packed in a fixed-size grid (not a
-// single row): 180x180 cells, row-major, however many rows/cols the sheet
-// holds for that animation.
-//
-// Only Idle, WalkForward and Attack are wired up; Death/Jump/Run/Draw/Hit/
-// Strafe/WalkBack are also in data/ if you want to add them. The facing index (0..15) doubles as the angle
-// suffix via angleSuffix() below, and matches the pack's own convention:
-// 0 = up/north, going clockwise.
-const int   kNumDirections = 16;
-const int   kSpriteFrameSize = 180;
-const float kMovingSpeed = 5.0f;   // below this, the agent is "idle"
+    // Character art: the "FREE Animated Isometric Hero" pack (data/x180p_Spritesheets).
+    // 16 facing directions at a 22.5-degree step, each direction its own pair of
+    // files - a Body sheet and a separate Shadow sheet sharing the same frame
+    // grid - per animation set. Frames are packed in a fixed-size grid (not a
+    // single row): 180x180 cells, row-major, however many rows/cols the sheet
+    // holds for that animation.
+    //
+    // Only Idle, WalkForward and Attack are wired up; Death/Jump/Run/Draw/Hit/
+    // Strafe/WalkBack are also in data/ if you want to add them. The facing index (0..15) doubles as the angle
+    // suffix via angleSuffix() below, and matches the pack's own convention:
+    // 0 = up/north, going clockwise.
+    const int   kNumDirections = 16;
+    const int   kSpriteFrameSize = 180;
+    const float kMovingSpeed = 5.0f;   // below this, the agent is "idle"
 
-// Weapon variant -> the pack's filename suffix ("Idle_<suffix>", ...).
-// There is no Attack_Unarmed sheet, so Unarmed has no attack animation.
-// EXTEND: adding a Weapon (Game.hpp) means a case here (must match a real
-// data/x180p_Spritesheets/<Set>_<Suffix> folder) and adding it to the
-// preload loop in Game::init below.
-const char *weaponSuffix(Weapon w)
-{
-    switch (w) {
+    // Weapon variant -> the pack's filename suffix ("Idle_<suffix>", ...).
+    // There is no Attack_Unarmed sheet, so Unarmed has no attack animation.
+    // EXTEND: adding a Weapon (Game.hpp) means a case here (must match a real
+    // data/x180p_Spritesheets/<Set>_<Suffix> folder) and adding it to the
+    // preload loop in Game::init below.
+    const char* weaponSuffix(Weapon w)
+    {
+        switch (w) {
         case Weapon::Sword: return "Sword";
         case Weapon::Bow:   return "Bow";
         default:            return "Unarmed";
-    }
-}
-bool weaponHasAttack(Weapon w) { return w != Weapon::Unarmed; }
-
-// Sprite anchor within a 180x180 frame: where the character's feet/shadow
-// touch the ground. Measured from the Shadow layer's ground-contact point,
-// which sits at a fixed pixel offset for every frame of a given animation
-// (idle) and only wobbles a few px with the baked walk-cycle gait - stable
-// enough for a single constant.
-const float kSpriteAnchorX = 90.0f;   // horizontal centre of the 180px-wide cell
-const float kSpriteAnchorY = 142.0f;  // ground line, ~38px up from the cell's bottom edge
-
-// "000".."337": the pack's angle suffix for facing index 0..15.
-std::string angleSuffix(int dir)
-{
-    char buf[4];
-    std::snprintf(buf, sizeof(buf), "%03d", (int)(dir * (360.0f / kNumDirections)));
-    return std::string(buf);
-}
-
-// Slice a sheet into its frame grid: fixed-size cells, row-major.
-std::vector<SDL_Rect> gridFrames(const Texture *sheet, int frameSize)
-{
-    std::vector<SDL_Rect> frames;
-    if (sheet == nullptr) {
-        return frames;
-    }
-    int cols = sheet->width  / frameSize;
-    int rows = sheet->height / frameSize;
-    for (int row = 0; row < rows; ++row) {
-        for (int col = 0; col < cols; ++col) {
-            SDL_Rect r;
-            setupRect(&r, col * frameSize, row * frameSize, frameSize, frameSize);
-            frames.push_back(r);
         }
     }
-    return frames;
-}
+    bool weaponHasAttack(Weapon w) { return w != Weapon::Unarmed; }
 
-// Map a screen-space direction vector to one of the kNumDirections facing
-// codes (0 = up/north, clockwise), matching the sprite pack's own angles.
-int dirFromScreenVec(float sx, float sy)
-{
-    // Screen space has +x right and +y down. Up is screen direction (0,-1).
-    float deg = std::atan2(sy, sx) * 180.0f / 3.14159265f; // 0 = right
-    float shifted = deg + 90.0f;                           // Up -> 0
-    if (shifted < 0.0f) {
-        shifted += 360.0f;
+    // Sprite anchor within a 180x180 frame: where the character's feet/shadow
+    // touch the ground. Measured from the Shadow layer's ground-contact point,
+    // which sits at a fixed pixel offset for every frame of a given animation
+    // (idle) and only wobbles a few px with the baked walk-cycle gait - stable
+    // enough for a single constant.
+    const float kSpriteAnchorX = 90.0f;   // horizontal centre of the 180px-wide cell
+    const float kSpriteAnchorY = 142.0f;  // ground line, ~38px up from the cell's bottom edge
+
+    // "000".."337": the pack's angle suffix for facing index 0..15.
+    std::string angleSuffix(int dir)
+    {
+        char buf[4];
+        std::snprintf(buf, sizeof(buf), "%03d", (int)(dir * (360.0f / kNumDirections)));
+        return std::string(buf);
     }
-    float step = 360.0f / kNumDirections;
-    return (int)((shifted + step * 0.5f) / step) % kNumDirections;
-}
+
+    // Slice a sheet into its frame grid: fixed-size cells, row-major.
+    std::vector<SDL_Rect> gridFrames(const Texture* sheet, int frameSize)
+    {
+        std::vector<SDL_Rect> frames;
+        if (sheet == nullptr) {
+            return frames;
+        }
+        int cols = sheet->width / frameSize;
+        int rows = sheet->height / frameSize;
+        for (int row = 0; row < rows; ++row) {
+            for (int col = 0; col < cols; ++col) {
+                SDL_Rect r;
+                setupRect(&r, col * frameSize, row * frameSize, frameSize, frameSize);
+                frames.push_back(r);
+            }
+        }
+        return frames;
+    }
+
+    // Map a screen-space direction vector to one of the kNumDirections facing
+    // codes (0 = up/north, clockwise), matching the sprite pack's own angles.
+    int dirFromScreenVec(float sx, float sy)
+    {
+        // Screen space has +x right and +y down. Up is screen direction (0,-1).
+        float deg = std::atan2(sy, sx) * 180.0f / 3.14159265f; // 0 = right
+        float shifted = deg + 90.0f;                           // Up -> 0
+        if (shifted < 0.0f) {
+            shifted += 360.0f;
+        }
+        float step = 360.0f / kNumDirections;
+        return (int)((shifted + step * 0.5f) / step) % kNumDirections;
+    }
+
+    const char* const kMapFiles[] = {
+        "aa3_open.map",
+        "aa3_flags.map",
+        "aa3_maze.map",
+        "aa3_utrap.map",
+        "demo.map"
+    };
+    const int kNumMaps = (int)(sizeof(kMapFiles) / sizeof(kMapFiles[0]));
+
+    struct BenchStat
+    {
+        double minV = std::numeric_limits<double>::max();
+        double maxV = std::numeric_limits<double>::lowest();
+        double sum = 0.0;
+        int count = 0;
+
+        void Add(double v)
+        {
+            minV = std::min(minV, v);
+            maxV = std::max(maxV, v);
+            sum += v;
+            ++count;
+        }
+
+        double Mean() const { return count > 0 ? sum / count : 0.0; }
+    };
+
+    void WriteBenchRow(std::ofstream& out, const char* label, const BenchStat& stat)
+    {
+        char buf[200];
+        if (stat.count == 0)
+            std::snprintf(buf, sizeof(buf), "    %-8s %14s %14s %14s", label, "-", "-", "-");
+        else
+            std::snprintf(buf, sizeof(buf), "    %-8s %14.4f %14.4f %14.4f", label, stat.minV, stat.maxV, stat.Mean());
+        out << buf << "\n";
+    }
 
 } // namespace
 
@@ -188,12 +233,15 @@ Game::Game(int mapWidthTiles, int mapHeightTiles, int tileSize)
     init(mapWidthTiles, mapHeightTiles, tileSize);
 }
 
-Game::Game(const std::string &mapPath, int tileSize)
+Game::Game(const std::string& mapPath, int tileSize)
 {
+    const size_t slash = mapPath.find_last_of("/\\");
+    _mapDir = (slash == std::string::npos) ? std::string() : mapPath.substr(0, slash + 1);
+
     MapData map;
     loadMapFile(mapPath, map);   // on failure: defaults (64x64, no objects)
     init(map.width, map.height, tileSize);
-    for (const MapObjectSpec &spec : map.objects) {
+    for (const MapObjectSpec& spec : map.objects) {
         world_.addObject(spec.type, spec.tileX, spec.tileY, spec.tileIndex);
     }
 }
@@ -232,6 +280,28 @@ void Game::init(int mapWidthTiles, int mapHeightTiles, int tileSize)
     // edge-scroll immediately and the view drifts before you've touched anything.
     SDL_WarpMouseInWindow(Renderer::Instance()->getWindow(), WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
 
+    _pathsMethods.push_back(new BFS());
+    _pathsMethods.push_back(new Dijkstra());
+    _pathsMethods.push_back(new APuntero());
+    _pathsMethods.push_back(new Greedy());
+
+    for (int i = 0; i < _pathsMethods.size(); i++)
+        _pathsMethods[i]->SetPathType();
+
+    //PathFollowing: arriba a un waypoint a mitja casella, frena a 2 caselles del final
+    //(world_ ja te el tileSize definitiu en aquest punt)
+    _pathFollowing = new PathFollowing(world_, 0.5f * world_.tileSize, 2.0f * world_.tileSize);
+    _army.SetPathFollowing(_pathFollowing);
+
+    //Cami propi de la patrulla vermella (mateixos radis que el blau)
+    _redPathFollowing = new PathFollowing(world_, 0.5f * world_.tileSize, 2.0f * world_.tileSize);
+    _army.SetRedPathFollowing(_redPathFollowing);
+
+    //Per defecte: A* (tactic) i PathFollowing actiu
+    _pathsMethodIndex = 2;
+    if (!_army.IsUsingPathFollowing())
+        _army.TogglePathFollowing();
+
     DeltaTimer::Instance()->deltaTimerInit();
 }
 
@@ -240,11 +310,15 @@ Game::~Game()
     if (iso_ != nullptr) {
         isoEngineFreeIsoEngine(iso_);
     }
+    for (PathFinding* method : _pathsMethods)
+        delete method;
+    delete _pathFollowing;
+    delete _redPathFollowing;
 }
 
-void Game::showLoadingScreen(const std::string &what, float progress)
+void Game::showLoadingScreen(const std::string& what, float progress)
 {
-    SDL_Renderer *r = Renderer::Instance()->getRenderer();
+    SDL_Renderer* r = Renderer::Instance()->getRenderer();
 
     // Pump the event queue. Without this, Windows sees a program that hasn't
     // touched its message queue in seconds, greys the window out and labels
@@ -256,7 +330,7 @@ void Game::showLoadingScreen(const std::string &what, float progress)
             running_ = false;   // run() then returns immediately
         }
         else if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
-                 event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
+            event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
             running_ = false;
         }
     }
@@ -308,12 +382,12 @@ void Game::ensureWeaponTextures(Weapon weapon)
     Logger::Instance()->writeToLog(label + "...", "runlog.txt");
 
     int total = (int)sets.size() * kNumDirections * 2;
-    int done  = 0;
-    for (const std::string &set : sets) {
+    int done = 0;
+    for (const std::string& set : sets) {
         std::string dir = "data/x180p_Spritesheets/" + set + "/";
         for (int d = 0; d < kNumDirections; ++d) {
             std::string angle = angleSuffix(d);
-            texturePool_.AddTexture(dir + set + "_Body_"   + angle + ".png");
+            texturePool_.AddTexture(dir + set + "_Body_" + angle + ".png");
             texturePool_.AddTexture(dir + set + "_Shadow_" + angle + ".png");
             done += 2;
             // Every 8th sheet: redraw the bar and let the OS see us alive.
@@ -339,18 +413,18 @@ Animator Game::makeCharacterAnimator(Weapon weapon)
     ensureWeaponTextures(weapon);
 
     Animator anim;
-    std::string idleSet   = std::string("Idle_")        + weaponSuffix(weapon);
-    std::string walkSet   = std::string("WalkForward_") + weaponSuffix(weapon);
-    std::string attackSet = std::string("Attack_")      + weaponSuffix(weapon);
+    std::string idleSet = std::string("Idle_") + weaponSuffix(weapon);
+    std::string walkSet = std::string("WalkForward_") + weaponSuffix(weapon);
+    std::string attackSet = std::string("Attack_") + weaponSuffix(weapon);
 
     for (int d = 0; d < kNumDirections; ++d) {
         std::string angle = angleSuffix(d);
 
-        Texture *walkBody   = texturePool_.GetTexture(walkSet + "_Body_"   + angle + ".png");
-        Texture *walkShadow = texturePool_.GetTexture(walkSet + "_Shadow_" + angle + ".png");
+        Texture* walkBody = texturePool_.GetTexture(walkSet + "_Body_" + angle + ".png");
+        Texture* walkShadow = texturePool_.GetTexture(walkSet + "_Shadow_" + angle + ".png");
         if (walkBody != nullptr) {
             Animation walk;
-            walk.sheet       = walkBody;
+            walk.sheet = walkBody;
             walk.shadowSheet = walkShadow;
             walk.frameSeconds = 0.03f;
             walk.loop = true;
@@ -358,11 +432,11 @@ Animator Game::makeCharacterAnimator(Weapon weapon)
             anim.add("walk" + std::to_string(d), walk);
         }
 
-        Texture *idleBody   = texturePool_.GetTexture(idleSet + "_Body_"   + angle + ".png");
-        Texture *idleShadow = texturePool_.GetTexture(idleSet + "_Shadow_" + angle + ".png");
+        Texture* idleBody = texturePool_.GetTexture(idleSet + "_Body_" + angle + ".png");
+        Texture* idleShadow = texturePool_.GetTexture(idleSet + "_Shadow_" + angle + ".png");
         if (idleBody != nullptr) {
             Animation idle;
-            idle.sheet       = idleBody;
+            idle.sheet = idleBody;
             idle.shadowSheet = idleShadow;
             idle.frameSeconds = 0.08f;
             idle.loop = true;
@@ -371,11 +445,11 @@ Animator Game::makeCharacterAnimator(Weapon weapon)
         }
 
         if (weaponHasAttack(weapon)) {
-            Texture *attackBody   = texturePool_.GetTexture(attackSet + "_Body_"   + angle + ".png");
-            Texture *attackShadow = texturePool_.GetTexture(attackSet + "_Shadow_" + angle + ".png");
+            Texture* attackBody = texturePool_.GetTexture(attackSet + "_Body_" + angle + ".png");
+            Texture* attackShadow = texturePool_.GetTexture(attackSet + "_Shadow_" + angle + ".png");
             if (attackBody != nullptr) {
                 Animation attack;
-                attack.sheet       = attackBody;
+                attack.sheet = attackBody;
                 attack.shadowSheet = attackShadow;
                 attack.frameSeconds = 0.025f;
                 attack.loop = false;   // one-shot: play() resets to frame 0, then holds the last frame
@@ -408,22 +482,24 @@ void Game::updateAnimations(float dt)
             animators_[i].update(dt);
             if (animators_[i].finished()) {
                 attacking_[i] = false;
-            } else {
+            }
+            else {
                 continue;
             }
         }
 
-        const Agent &a = world_.agents[i];
+        const Agent& a = world_.agents[i];
         float speed = a.velocity.length();
 
         std::string motion;
         if (speed < kMovingSpeed) {
             motion = "idle";           // keep the last facing while stopped
-        } else {
+        }
+        else {
             motion = "walk";
             // Face the way we move, in screen space (project velocity to iso).
             facing_[i] = dirFromScreenVec(a.velocity.x - a.velocity.y,
-                                          (a.velocity.x + a.velocity.y) * 0.5f);
+                (a.velocity.x + a.velocity.y) * 0.5f);
         }
         animators_[i].play(motion + std::to_string(facing_[i]));
         animators_[i].update(dt);
@@ -442,9 +518,9 @@ void Game::cycleWeapon()
     // add a case here for a new Weapon (see the enum in Game.hpp).
     Weapon next;
     switch (weapons_[i]) {
-        case Weapon::Unarmed: next = Weapon::Sword;   break;
-        case Weapon::Sword:   next = Weapon::Bow;     break;
-        default:              next = Weapon::Unarmed; break;
+    case Weapon::Unarmed: next = Weapon::Sword;   break;
+    case Weapon::Sword:   next = Weapon::Bow;     break;
+    default:              next = Weapon::Unarmed; break;
     }
     weapons_[i] = next;
     animators_[i] = makeCharacterAnimator(next);   // rebuild against the new weapon's sheets
@@ -487,7 +563,7 @@ void Game::cycleSelectedAgent(int direction)
 // of each other (every on-screen thing - ground, agents, mouse-picking - goes
 // through one or the other). If you change the maths in one, mirror it in
 // the other, or clicking a tile stops matching what's drawn there.
-void Game::worldToScreen(const Vector2 &world, int &screenX, int &screenY) const
+void Game::worldToScreen(const Vector2& world, int& screenX, int& screenY) const
 {
     point2DT p;
     p.x = world.x * iso_->zoomLevel + iso_->scrollX;
@@ -520,7 +596,7 @@ Vector2 Game::screenCenterWorldPos() const
     return screenToWorld((int)(WINDOW_WIDTH * 0.5f), (int)(WINDOW_HEIGHT * 0.5f));
 }
 
-void Game::centerCameraOn(const Vector2 &worldPos)
+void Game::centerCameraOn(const Vector2& worldPos)
 {
     point2DT p;
     p.x = worldPos.x;
@@ -528,7 +604,7 @@ void Game::centerCameraOn(const Vector2 &worldPos)
     isoEngineCenterMap(iso_, &p, NULL);
 }
 
-point2DT Game::mapScrollForCenterOn(const Vector2 &worldPos) const
+point2DT Game::mapScrollForCenterOn(const Vector2& worldPos) const
 {
     // Same formula isoEngineCenterMap uses (iso/isoEngine.cpp), minus the
     // GAME_MODE_OBJECT_FOCUS branch we never use, and without touching iso_.
@@ -537,8 +613,8 @@ point2DT Game::mapScrollForCenterOn(const Vector2 &worldPos) const
     p.y = worldPos.y;
     isoEngineConvert2dToIso(&p);
 
-    float zoom    = iso_->zoomLevel;
-    float offsetX = WINDOW_WIDTH  / zoom * 0.5f;
+    float zoom = iso_->zoomLevel;
+    float offsetX = WINDOW_WIDTH / zoom * 0.5f;
     float offsetY = WINDOW_HEIGHT / zoom * 0.5f;
 
     point2DT scroll;
@@ -559,7 +635,7 @@ void Game::clampCameraToMap()
     // so the allowed tile rectangle isn't an axis-aligned box in scroll
     // space - bound it using all 4 corners, not just 2 opposite ones.
     const int margin = 4;   // tiles of "overscroll" allowed past the edge
-    int xs[2] = { -margin, world_.widthTiles  - 1 + margin };
+    int xs[2] = { -margin, world_.widthTiles - 1 + margin };
     int ys[2] = { -margin, world_.heightTiles - 1 + margin };
 
     float loX = 0.0f, hiX = 0.0f, loY = 0.0f, hiY = 0.0f;
@@ -571,7 +647,8 @@ void Game::clampCameraToMap()
                 loX = hiX = s.x;
                 loY = hiY = s.y;
                 first = false;
-            } else {
+            }
+            else {
                 loX = std::min(loX, s.x); hiX = std::max(hiX, s.x);
                 loY = std::min(loY, s.y); hiY = std::max(hiY, s.y);
             }
@@ -588,6 +665,17 @@ void Game::clampCameraToMap()
     }
 }
 
+Agent* Game::BlueLeader()
+{
+    //El lider de l'equip BLAU es el primer agent blau de la llista
+    for (Agent& agent : world_.agents)
+    {
+        if (agent.team == Team::BLUE)
+            return &agent;
+    }
+    return nullptr;
+}
+
 void Game::updateMouseTarget()
 {
     // Uses the same screenToWorld() transform the ground/grid/agents/objects
@@ -595,7 +683,6 @@ void Game::updateMouseTarget()
     if (world_.agents.empty()) {
         return;
     }
-
     int mouseX, mouseY;
     SDL_GetMouseState(&mouseX, &mouseY);
     Vector2 worldPos = screenToWorld(mouseX, mouseY);
@@ -604,11 +691,215 @@ void Game::updateMouseTarget()
     world_.worldToTile(worldPos, tileX, tileY);
     Vector2 targetPos = world_.tileCenter(tileX, tileY);
     if (world_.inBounds(tileX, tileY)) {
-        // Referencia al líder 
-        Agent& leader = world_.agents[0];
+        //Nomes l'equip BLAU respon al clic: el lider es el primer agent blau
+        Agent* blueLeader = BlueLeader();
+        if (blueLeader == nullptr)
+            return;
+        Agent& leader = *blueLeader;
+
+        _routeIndex = -1;   //Un clic nou cancel.la la ruta del TSP
         leader.target = targetPos;
         leader.hasTarget = true;
+
+        _startPos = leader.position;
+        _endPos = targetPos;
+        _tactics.SetGoal(tileX, tileY);   //Trigger: l'objectiu ha canviat
+
+        //Si hi ha banderes, el clic planifica la ruta TSP (banderes en ordre optim i despres l'objectiu).
+        //Sense banderes, cami directe com sempre.
+        if (!_flags.empty())
+            SolveTSP();
+        else
+            RecalculatePath();
     }
+}
+
+void Game::RecalculatePath()
+{
+    Agent* blueLeader = BlueLeader();
+    if (blueLeader == nullptr || _pathFollowing == nullptr)
+        return;
+
+    Agent& leader = *blueLeader;
+    if (!leader.hasTarget || !_tactics.hasGoal)
+        return;
+
+    int startX, startY;
+    world_.worldToTile(leader.position, startX, startY);
+    const Tiles start{ startX, startY };
+    const Tiles goal{ _tactics.goalX, _tactics.goalY };
+
+    //A* (index 2) fa servir el cost tactic 1 + w * influencia; la resta son els de la tasca 1
+    if (_pathsMethodIndex == 2)
+        tactical::FindPath(start, goal, world_, leader, _tactics.w, _pathResult);
+    else
+        _pathResult = _pathsMethods[_pathsMethodIndex]->Find(start, goal, world_);
+    _tactics.Remember(_pathResult, leader);
+    DebugPath();
+
+    //El cami sempre es guarda al PathFollowing; l'Army decideix si el fa servir (tecla U).
+    //Si no hi ha cami, es buida i l'Army torna al comportament de l'AA1.
+    if (_pathResult.isFound)
+        _pathFollowing->SetPath(_pathResult._path);
+    else
+        _pathFollowing->ClearPath();
+}
+
+void Game::SetPathMethod(int index, const char* name)
+{
+    _pathsMethodIndex = index;
+    std::cout << "Using " << name << std::endl << std::endl;
+
+    Agent* blueLeader = BlueLeader();
+    if (blueLeader == nullptr)
+        return;
+
+    //Es torna el lider a l'inici per poder comparar els algorismes amb la mateixa parella origen/desti
+    Agent& leader = *blueLeader;
+    leader.position = _startPos;
+    leader.hasTarget = true;
+    RecalculatePath();
+}
+
+void Game::AddFlag()
+{
+    int mouseX, mouseY;
+    SDL_GetMouseState(&mouseX, &mouseY);
+    int tileX, tileY;
+    world_.worldToTile(screenToWorld(mouseX, mouseY), tileX, tileY);
+
+    if (!world_.isWalkable(tileX, tileY))
+        return;
+
+    _flags.push_back(Tiles{ tileX, tileY });
+    std::cout << "Flag " << _flags.size() << " at (" << tileX << ", " << tileY << ")" << std::endl;
+}
+
+void Game::ClearFlags()
+{
+    _flags.clear();
+    std::cout << "Flags cleared" << std::endl;
+}
+
+void Game::SolveTSP()
+{
+    Agent* blueLeader = BlueLeader();
+    if (blueLeader == nullptr || !blueLeader->hasTarget || _flags.empty())
+    {
+        std::cout << "Need a target (click) and at least one flag" << std::endl;
+        return;
+    }
+
+    Agent& leader = *blueLeader;
+    int startX, startY, endX, endY;
+    world_.worldToTile(leader.position, startX, startY);
+    world_.worldToTile(leader.target, endX, endY);
+
+    //nodes = [origen, banderes..., objectiu final]
+    std::vector<Tiles> nodes;
+    nodes.push_back(Tiles{ startX, startY });
+    for (const Tiles& flag : _flags)
+        nodes.push_back(flag);
+    nodes.push_back(Tiles{ endX, endY });
+
+    std::vector<std::vector<float>> costs = TSP::BuildDistanceMatrix(nodes, world_);
+
+    std::cout << "TSP with K = " << _flags.size() << std::endl;
+
+    TSP::Result heuristic = TSP::SolveHeuristica(costs);
+    std::cout << "Heuristic cost: " << heuristic.cost << "  time: " << heuristic.time << " ms" << std::endl;
+
+    //Per defecte l'exercit seguira l'ordre de l'heuristica
+    std::vector<int> chosenOrder = heuristic.order;
+
+    //K! creix molt rapid: amb K gran la forca bruta congelaria el joc
+    if (_flags.size() <= 10)
+    {
+        TSP::Result optimal = TSP::Solve(costs);
+        std::cout << "Optimal cost: " << optimal.cost << "  time: " << optimal.time << " ms" << std::endl;
+        //Si es pot calcular, es fa servir l'ordre optim
+        chosenOrder = optimal.order;
+    }
+    else
+        std::cout << "K too big for brute force" << std::endl;
+
+    if (chosenOrder.size() < 2)
+    {
+        std::cout << "TSP: empty order, route cancelled" << std::endl;
+        return;
+    }
+
+    //La ruta es l'ordre escollit sense l'origen: banderes i, al final, l'objectiu
+    _route.clear();
+    for (size_t i = 1; i < chosenOrder.size(); ++i)
+        _route.push_back(nodes[chosenOrder[i]]);
+
+    std::cout << "TSP route:";
+    for (size_t i = 0; i < _route.size(); ++i)
+        std::cout << " (" << _route[i].x << "," << _route[i].y << ")";
+    std::cout << std::endl << std::endl;
+
+    //PathFollowing actiu i el lider surt cap al primer node
+    if (!_army.IsUsingPathFollowing())
+        _army.TogglePathFollowing();
+    _routeIndex = 0;
+    GoToRouteNode();
+}
+
+void Game::GoToRouteNode()
+{
+    Agent* blueLeader = BlueLeader();
+    if (_routeIndex < 0 || _routeIndex >= (int)_route.size() || blueLeader == nullptr)
+        return;
+
+    Agent& leader = *blueLeader;
+    leader.target = world_.tileCenter(_route[_routeIndex].x, _route[_routeIndex].y);
+    leader.hasTarget = true;
+    _tactics.SetGoal(_route[_routeIndex].x, _route[_routeIndex].y);
+    RecalculatePath();
+
+    std::cout << "Going to node " << (_routeIndex + 1) << "/" << _route.size() << std::endl;
+}
+
+void Game::UpdateRoute()
+{
+    Agent* blueLeader = BlueLeader();
+    if (_routeIndex < 0 || _routeIndex >= (int)_route.size() || blueLeader == nullptr)
+        return;
+
+    Agent& leader = *blueLeader;
+    Vector2 nodePos = world_.tileCenter(_route[_routeIndex].x, _route[_routeIndex].y);
+
+    //Ha arribat al node actual quan es a menys d'una casella
+    if ((nodePos - leader.position).length() > (float)world_.tileSize)
+        return;
+
+    if (_routeIndex + 1 >= (int)_route.size())
+    {
+        //Era l'objectiu final: el PathFollowing acaba el cami per si sol
+        _routeIndex = -1;
+        std::cout << "TSP route finished" << std::endl;
+        return;
+    }
+
+    _routeIndex++;
+    GoToRouteNode();
+}
+
+void Game::DebugPath()
+{
+    if (_pathResult.isFound)
+    {
+        std::cout << "Path Type:" << _pathsMethods[_pathsMethodIndex]->GetPathType() << std::endl;
+        std::cout << "Path cost:" << _pathResult._cost << std::endl;
+        std::cout << "Path Nodes explored:" << _pathResult._exploredNodes << std::endl;
+        std::cout << "Path time:" << _pathResult.time << std::endl;
+        std::cout << "Path path Size:" << _pathResult._path.size() << std::endl;
+        std::cout << "Path is found:" << _pathResult.isFound << std::endl;
+        std::cout << std::endl;
+    }
+    else
+        std::cout << "Path not found" << std::endl;
 }
 
 void Game::processInput()
@@ -622,7 +913,7 @@ void Game::processInput()
             running_ = false;
         }
         else if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
-                 event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
+            event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
             // Deliberately both halves of the keypress: quitting shouldn't
             // depend on the window happening to hold focus for the whole of
             // it. (Alt+F4 and the window's close box arrive as SDL_QUIT.)
@@ -635,14 +926,14 @@ void Game::processInput()
             Renderer::Instance()->toggleFullscreen();
         }
         else if (event.type == SDL_WINDOWEVENT &&
-                 (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
-                  event.window.event == SDL_WINDOWEVENT_RESIZED)) {
+            (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+                event.window.event == SDL_WINDOWEVENT_RESIZED)) {
             // WINDOW_WIDTH/HEIGHT are the screen size the camera maths uses,
             // so they have to follow the window - see renderer.hpp.
             Renderer::Instance()->refreshWindowSize();
         }
         else if (event.type == SDL_KEYUP &&
-                 (event.key.keysym.scancode == SDL_SCANCODE_F1 || event.key.keysym.scancode == SDL_SCANCODE_I)) {
+            (event.key.keysym.scancode == SDL_SCANCODE_F1)) {
             // I is a second binding alongside F1 - on plenty of laptops F1 is
             // a media/brightness key by default (needs Fn+F1 for the actual
             // F1 keycode) and silently does nothing otherwise, so debug mode
@@ -667,34 +958,49 @@ void Game::processInput()
         else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_RIGHT) {
             cycleSelectedAgent(1);
         }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_1) {
-            _army.ResetWeights();
-            _army.ExaggerateSeek(5.0f);
-            std::cout << "Exaggerating Seek" << std::endl;
+        else if (event.type == SDL_KEYUP &&
+            event.key.keysym.scancode >= SDL_SCANCODE_1 &&
+            event.key.keysym.scancode < SDL_SCANCODE_1 + kNumMaps) {
+            LoadMap(event.key.keysym.scancode - SDL_SCANCODE_1);
         }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_2) {
-            _army.ResetWeights();
-            _army.ExaggerateArrive(5.0f);
-            std::cout << "Exaggerating Arrive" << std::endl;
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_Y) {
+            //BFS passa a la Y perque la U ara activa/desactiva el PathFollowing
+            SetPathMethod(0, "BFS");
         }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_3) {
-            _army.ResetWeights();
-            _army.ExaggerateSeparation(5.0f);
-            std::cout << "Exaggerating Separation" << std::endl;
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_I) {
+            SetPathMethod(1, "Dijkstra");
         }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_4) {
-            _army.ResetWeights();
-            _army.ExaggerateAlignment(5.0f);
-            std::cout << "Exaggerating Alignment" << std::endl;
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_O) {
+            SetPathMethod(2, "A*");
         }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_5) {
-            _army.ResetWeights();
-            _army.ExaggerateCohesion(5.0f);
-            std::cout << "Exaggerating Cohesion" << std::endl;
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_P) {
+            SetPathMethod(3, "Greedy");
         }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_6) {
-            _army.ResetWeights();
-            std::cout << "Reset Weights";
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_U) {
+            //Tasca 3: ON = l'exercit segueix el cami (PathFollowing + flocking)
+            //OFF = comportament de l'AA1 (lider fa seek/arrive, seguidors a la formacio)
+            _army.TogglePathFollowing();
+            std::cout << "PathFollowing: " << (_army.IsUsingPathFollowing() ? "ON" : "OFF") << std::endl;
+            //Es recalcula des de la posicio actual del lider (si encara te target)
+            RecalculatePath();
+        }
+        else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT) {
+
+            AddFlag();
+        }
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_T) {
+            SolveTSP();
+        }
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_C) {
+            ClearFlags();
+        }
+        else if (event.type == SDL_KEYUP &&
+            (event.key.keysym.scancode == SDL_SCANCODE_UP || event.key.keysym.scancode == SDL_SCANCODE_DOWN)) {
+            //Pes de la influencia a l'A* tactic
+            const float delta = (event.key.keysym.scancode == SDL_SCANCODE_UP) ? 1.0f : -1.0f;
+            _tactics.w = std::max(0.0f, _tactics.w + delta);
+            std::cout << "w = " << _tactics.w << std::endl;
+            RecalculatePath();
         }
         else if (event.type == SDL_MOUSEWHEEL) {
             // Zoom around the screen centre, not whatever tile the mouse
@@ -720,16 +1026,77 @@ void Game::processInput()
     }
 }
 
+void Game::UpdateTactics(float dt)
+{
+    //Punts de patrulla vermells
+    if (_patrolPoints.empty())
+    {
+        const int corners[4][2] = { {1, 1}, {3, 1}, {3, 3}, {1, 3} };
+        for (const auto& c : corners)
+        {
+            const int cx = world_.widthTiles * c[0] / 4;
+            const int cy = world_.heightTiles * c[1] / 4;
+            bool found = false;
+            for (int r = 0; r <= 5 && !found; ++r)
+                for (int y = cy - r; y <= cy + r && !found; ++y)
+                    for (int x = cx - r; x <= cx + r && !found; ++x)
+                        if (world_.inBounds(x, y) && world_.isWalkable(x, y))
+                        {
+                            _patrolPoints.push_back(world_.tileCenter(x, y));
+                            found = true;
+                        }
+        }
+    }
+
+    Agent* leader = BlueLeader();
+    if (leader == nullptr)
+        return;
+
+    //El mapa d'influencia del lider es el de tot l'equip blau: es refa cada frame
+    tactical::BuildInfluence(*leader, world_.agents, world_, Team::RED);
+
+    //Ja ha arribat (o no hi ha ordre): no hi ha res a replanificar
+    if (!leader->hasTarget)
+    {
+        _tactics.hasGoal = false;
+        return;
+    }
+    if (!_army.IsUsingPathFollowing() || _pathsMethodIndex != 2)
+        return;
+
+    const char* reason = _tactics.CheckTriggers(*leader, world_.agents, world_, Team::RED, dt);
+    if (reason != nullptr)
+    {
+        std::cout << "Replanning: " << reason << std::endl;
+        RecalculatePath();
+    }
+}
+
 void Game::update(float dt)
 {
-    _army.Update(world_.agents,dt);
+    UpdateTactics(dt);
+    UpdateRoute();
+    _army.Update(world_.agents, dt);
+    //A* pla (sense influencia) per a la patrulla vermella: de la posicio del lider vermell al punt actual
+    _army.UpdatePatrol(_patrolPoints, dt, [this](const Vector2& from, const Vector2& to) {
+        int sx, sy, gx, gy;
+        world_.worldToTile(from, sx, sy);
+        world_.worldToTile(to, gx, gy);
+        const Tiles start{ sx, sy };
+        const Tiles goal{ gx, gy };
+        auto result = _pathsMethods[2]->Find(start, goal, world_);   //2 = APuntero (A*)
+        if (!result.isFound)
+            return false;
+        _redPathFollowing->SetPath(result._path);
+        return true;
+        });
 
     float step = iso_->mapScrollSpeed * dt;
 
     // Camera scrolling: WASD. (Arrow keys are Left/Right = cycle selected
     // agent, see processInput - Up/Down are free but left unbound rather
     // than half-repurposing the arrow cluster.)
-    const Uint8 *keys = SDL_GetKeyboardState(NULL);
+    const Uint8* keys = SDL_GetKeyboardState(NULL);
     Vector2 scroll(0.0f, 0.0f);
     if (keys[SDL_SCANCODE_W]) scroll.y += step;
     if (keys[SDL_SCANCODE_S]) scroll.y -= step;
@@ -758,7 +1125,7 @@ void Game::update(float dt)
 
 void Game::render()
 {
-    SDL_Renderer *r = Renderer::Instance()->getRenderer();
+    SDL_Renderer* r = Renderer::Instance()->getRenderer();
     SDL_SetRenderDrawColor(r, 0x3b, 0x3b, 0x3b, 0x00);
     SDL_RenderClear(r);
 
@@ -774,7 +1141,9 @@ void Game::render()
         if (selectedAgentIndex_ >= world_.agents.size()) {
             selectedAgentIndex_ = 0;
         }
-        const Agent &inspected = world_.agents[selectedAgentIndex_];
+        //Mapa de l'equip blau (el del lider); sense lider blau, el de l'agent seleccionat
+        const Agent* blueLeader = BlueLeader();
+        const Agent& inspected = blueLeader ? *blueLeader : world_.agents[selectedAgentIndex_];
         float halfW = world_.tileSize * iso_->zoomLevel;
         float halfH = (world_.tileSize * 0.5f) * iso_->zoomLevel;
         for (int y = 0; y < world_.heightTiles; ++y) {
@@ -788,9 +1157,18 @@ void Game::render()
                 float mag = std::min(std::fabs(v), 1.0f);
                 SDL_Color c = (v > 0.0f)
                     ? SDL_Color{ 0xff, 0x60, 0x00, (Uint8)(mag * 160) }   // positive: warm
-                    : SDL_Color{ 0x00, 0x90, 0xff, (Uint8)(mag * 160) };  // negative: cool
+                : SDL_Color{ 0x00, 0x90, 0xff, (Uint8)(mag * 160) };  // negative: cool
                 DebugDraw::filledDiamond(sx, sy, (int)halfW, (int)halfH, c);
             }
+        }
+        const size_t explored = _pathResult._explorationOrder.size();
+        for (size_t i = 0; i < explored; ++i) {
+            const Tiles& t = _pathResult._explorationOrder[i];
+            int sx, sy;
+            worldToScreen(world_.tileCenter(t.x, t.y), sx, sy);
+            float k = explored > 1 ? (float)i / (float)(explored - 1) : 0.0f;
+            SDL_Color c = { (Uint8)(255 * (1.0f - k)), (Uint8)(255 * k), 0x40, 150 };
+            DebugDraw::filledDiamond(sx, sy, (int)halfW, (int)halfH, c);
         }
     }
 
@@ -804,22 +1182,23 @@ void Game::render()
     std::vector<Drawable> drawList;
     drawList.reserve(world_.agents.size() + world_.objects.size());
     for (size_t i = 0; i < world_.agents.size(); ++i) {
-        const Vector2 &p = world_.agents[i].position;
+        const Vector2& p = world_.agents[i].position;
         drawList.push_back({ p.x + p.y, 0, i });
     }
     for (size_t j = 0; j < world_.objects.size(); ++j) {
-        const Vector2 &p = world_.objects[j].position;
+        const Vector2& p = world_.objects[j].position;
         drawList.push_back({ p.x + p.y, 1, j });
     }
     std::sort(drawList.begin(), drawList.end(),
-              [](const Drawable &a, const Drawable &b) {
-                  if (a.depth != b.depth) return a.depth < b.depth;
-                  return a.kind > b.kind;   // at a tie, object first -> agent on top
-              });
-    for (const Drawable &d : drawList) {
+        [](const Drawable& a, const Drawable& b) {
+            if (a.depth != b.depth) return a.depth < b.depth;
+            return a.kind > b.kind;   // at a tie, object first -> agent on top
+        });
+    for (const Drawable& d : drawList) {
         if (d.kind == 0) {
             drawAgent(d.idx);
-        } else {
+        }
+        else {
             drawObject(d.idx);
         }
     }
@@ -830,8 +1209,8 @@ void Game::render()
     // blocked tile is.
     if (debugMode_) {
         const SDL_Color targetColor = { 0xff, 0xd2, 0x00, 0xff };
-        const SDL_Color lineColor   = { 0x30, 0xd0, 0x30, 0xff };
-        for (const Agent &agent : world_.agents) {
+        const SDL_Color lineColor = { 0x30, 0xd0, 0x30, 0xff };
+        for (const Agent& agent : world_.agents) {
             if (!agent.hasTarget) {
                 continue;
             }
@@ -842,8 +1221,37 @@ void Game::render()
             DebugDraw::marker(tx, ty, (int)(6 * iso_->zoomLevel), targetColor);
         }
 
+        //Cami que segueix l'exercit
+        if (_army.IsUsingPathFollowing() && _pathFollowing != nullptr && _pathFollowing->HasPath()) {
+            const SDL_Color pathColor = { 0xff, 0x00, 0xff, 0xff };
+            const std::vector<Vector2>& waypoints = _pathFollowing->GetWaypoints();
+            int px = 0, py = 0;
+            if (Agent* bl = BlueLeader())
+                worldToScreen(bl->position, px, py);
+            for (const Vector2& wp : waypoints) {
+                int wx, wy;
+                worldToScreen(wp, wx, wy);
+                DebugDraw::line(px, py, wx, wy, pathColor);
+                px = wx;
+                py = wy;
+            }
+        }
+
+        //Banderes del TSP (taronja); la que el lider te com a proper node de la ruta, en blanc
+        const SDL_Color flagColor = { 0xff, 0x90, 0x00, 0xff };
+        const SDL_Color nextFlagColor = { 0xff, 0xff, 0xff, 0xff };
+        for (const Tiles& flag : _flags) {
+            int fx, fy;
+            worldToScreen(world_.tileCenter(flag.x, flag.y), fx, fy);
+            bool isNext = _routeIndex >= 0 && _routeIndex < (int)_route.size() &&
+                _route[_routeIndex].x == flag.x && _route[_routeIndex].y == flag.y;
+            const SDL_Color& c = isNext ? nextFlagColor : flagColor;
+            DebugDraw::marker(fx, fy, (int)(14 * iso_->zoomLevel), c);
+            DebugDraw::marker(fx, fy, (int)(8 * iso_->zoomLevel), c);
+        }
+
         const SDL_Color blockColor = { 0xff, 0x20, 0x20, 0xff };
-        for (const WorldObject &obj : world_.objects) {
+        for (const WorldObject& obj : world_.objects) {
             int sx, sy;
             worldToScreen(obj.position, sx, sy);
             DebugDraw::marker(sx, sy, (int)(5 * iso_->zoomLevel), blockColor);
@@ -888,7 +1296,7 @@ void Game::drawGround()
     const int margin = 2;   // tiles of slack so edge diamonds aren't clipped
     minX = std::max(0, minX - margin);
     minY = std::max(0, minY - margin);
-    maxX = std::min(world_.widthTiles  - 1, maxX + margin);
+    maxX = std::min(world_.widthTiles - 1, maxX + margin);
     maxY = std::min(world_.heightTiles - 1, maxY + margin);
     if (minX > maxX || minY > maxY) {
         return;
@@ -897,8 +1305,8 @@ void Game::drawGround()
     float halfW = world_.tileSize * iso_->zoomLevel;
     float halfH = world_.tileSize * 0.5f * iso_->zoomLevel;
 
-    int totalTiles    = world_.widthTiles * world_.heightTiles;
-    int decalModulus  = std::max(1, totalTiles / 8);   // ~8 decals, whole map
+    int totalTiles = world_.widthTiles * world_.heightTiles;
+    int decalModulus = std::max(1, totalTiles / 8);   // ~8 decals, whole map
 
     for (int y = minY; y <= maxY; ++y) {
         for (int x = minX; x <= maxX; ++x) {
@@ -929,8 +1337,8 @@ void Game::drawAgent(size_t index)
     int sx, sy;
     worldToScreen(world_.agents[index].position, sx, sy);
 
-    const SDL_Rect *clip  = animators_[index].clip();
-    Texture        *sheet = animators_[index].sheet();
+    const SDL_Rect* clip = animators_[index].clip();
+    Texture* sheet = animators_[index].sheet();
     if (clip == nullptr || sheet == nullptr) {
         return;
     }
@@ -941,7 +1349,7 @@ void Game::drawAgent(size_t index)
     int drawY = (int)(sy - kSpriteAnchorY * iso_->zoomLevel);
 
     // Shadow first, body on top - both share the same frame grid/clip rect.
-    Texture *shadow = animators_[index].shadowSheet();
+    Texture* shadow = animators_[index].shadowSheet();
     if (shadow != nullptr) {
         shadow->textureRenderXYClipScale(drawX, drawY, &c, iso_->zoomLevel);
     }
@@ -952,7 +1360,7 @@ void Game::drawAgent(size_t index)
 // - add a branch here for a new ObjectType, with its own anchor/draw logic.
 void Game::drawObject(size_t index)
 {
-    const WorldObject &obj = world_.objects[index];
+    const WorldObject& obj = world_.objects[index];
     float zoom = iso_->zoomLevel;
 
     if (obj.type == ObjectType::TilesetTile || obj.type == ObjectType::Column) {
@@ -985,13 +1393,14 @@ void Game::drawObject(size_t index)
             // (no side overhang) but tall enough to hide an agent behind it.
             SDL_Rect cube;
             setupRect(&cube, 2 * 64, 0, 64, 80);
-            const int   levels     = 2;      // wall height in cubes (tweak to taste)
+            const int   levels = 2;      // wall height in cubes (tweak to taste)
             const float levelPixels = 34.0f;  // vertical spacing between stacked cubes
             for (int level = 0; level < levels; ++level) {
                 tilesetTex_->textureRenderXYClipScale(
                     (int)drawX, (int)(drawY - level * levelPixels * zoom), &cube, zoom);
             }
-        } else {
+        }
+        else {
             SDL_Rect clip;
             setupRect(&clip, obj.tileIndex * 64, 0, 64, 80);
             tilesetTex_->textureRenderXYClipScale((int)drawX, (int)drawY, &clip, zoom);
@@ -1000,7 +1409,7 @@ void Game::drawObject(size_t index)
     }
 
     // Tall billboard (tree): anchor by its base.
-    Texture *tex = treeTex_;
+    Texture* tex = treeTex_;
     if (tex == nullptr) {
         return;
     }
@@ -1014,8 +1423,126 @@ void Game::drawObject(size_t index)
         NULL, zoom);
 }
 
+void Game::LoadMap(int index)
+{
+    if (index < 0 || index >= kNumMaps)
+        return;
+
+    const std::string path = _mapDir + kMapFiles[index];
+    MapData map;
+    loadMapFile(path, map);
+
+    world_ = World(map.width, map.height, iso_->isoMap->tileSize);
+    world_.agents = _initialAgents;
+    for (const MapObjectSpec& spec : map.objects)
+        world_.addObject(spec.type, spec.tileX, spec.tileY, spec.tileIndex);
+
+    for (Agent& agent : world_.agents)
+        agent.hasTarget = false;
+    _flags.clear();
+    _route.clear();
+    _routeIndex = -1;
+    _patrolPoints.clear();
+    _tactics.hasGoal = false;
+    if (_pathFollowing != nullptr)    _pathFollowing->ClearPath();
+    if (_redPathFollowing != nullptr) _redPathFollowing->ClearPath();
+    _pathResult = PathFindingResult();
+
+    if (!world_.agents.empty())
+        centerCameraOn(world_.agents[0].position);
+
+    std::cout << "Map " << (index + 1) << ": " << kMapFiles[index] << std::endl;
+}
+
+void Game::RunBenchmark()
+{
+    const std::string dir = _mapDir.empty() ? std::string("data/maps/") : _mapDir;
+    const char* const benchMaps[] = { "aa3_open.map", "aa3_maze.map", "aa3_utrap.map" };
+    const int pairsPerMap = 20;
+    const unsigned seed = 12345u;
+
+    std::ofstream out("aa3_benchmark.txt", std::ios::out | std::ios::trunc);
+    if (!out.is_open() || _pathsMethods.empty())
+    {
+        std::cout << "No s'ha pogut escriure el benchmark" << std::endl;
+        return;
+    }
+
+    out << "Parelles origen/desti per mapa: " << pairsPerMap << "\n";
+    out << "Llavor: " << seed << "\n";
+    out << "Les mateixes parelles s'usen per a tots els algorismes.\n\n";
+
+    for (const char* file : benchMaps)
+    {
+        MapData map;
+        loadMapFile(dir + file, map);
+
+        World benchWorld(map.width, map.height, world_.tileSize);
+        for (const MapObjectSpec& spec : map.objects)
+            benchWorld.addObject(spec.type, spec.tileX, spec.tileY, spec.tileIndex);
+
+        std::mt19937 rng(seed);
+        std::uniform_int_distribution<int> dx(0, benchWorld.widthTiles - 1);
+        std::uniform_int_distribution<int> dy(0, benchWorld.heightTiles - 1);
+        std::vector<std::pair<Tiles, Tiles>> pairs;
+        int attempts = 0;
+        while ((int)pairs.size() < pairsPerMap && attempts < 100000)
+        {
+            ++attempts;
+            const Tiles a{ dx(rng), dy(rng) };
+            const Tiles b{ dx(rng), dy(rng) };
+            if (a.x == b.x && a.y == b.y)
+                continue;
+            if (!benchWorld.isWalkable(a.x, a.y) || !benchWorld.isWalkable(b.x, b.y))
+                continue;
+            if (!_pathsMethods[0]->Find(a, b, benchWorld).isFound)
+                continue;
+            pairs.push_back(std::make_pair(a, b));
+        }
+
+        out << "==================================================================\n";
+        out << "Mapa: " << file << " (" << map.width << "x" << map.height << "), parelles valides: " << pairs.size() << "\n";
+        out << "==================================================================\n";
+
+        for (PathFinding* method : _pathsMethods)
+        {
+            BenchStat nodes;
+            BenchStat time;
+            BenchStat cost;
+            int failed = 0;
+
+            for (const auto& pair : pairs)
+            {
+                const PathFindingResult result = method->Find(pair.first, pair.second, benchWorld);
+                if (!result.isFound)
+                {
+                    ++failed;
+                    continue;
+                }
+                nodes.Add((double)result._exploredNodes);
+                time.Add(result.time);
+                cost.Add((double)result._cost);
+            }
+
+            out << "\n  " << method->GetPathType() << " (sense cami: " << failed << ")\n";
+            char header[200];
+            std::snprintf(header, sizeof(header), "    %-8s %14s %14s %14s", "", "Minim", "Maxim", "Mitjana");
+            out << header << "\n";
+            WriteBenchRow(out, "Nodes", nodes);
+            WriteBenchRow(out, "Temps", time);
+            WriteBenchRow(out, "Cost", cost);
+        }
+        out << "\n";
+    }
+
+    std::cout << "Benchmark escrit a aa3_benchmark.txt" << std::endl;
+}
+
 void Game::run()
 {
+    _initialAgents = world_.agents;
+    RunBenchmark();
+
     while (running_) {
         processInput();
         DeltaTimer::Instance()->deltaTimerUpdate();

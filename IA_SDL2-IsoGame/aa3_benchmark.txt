@@ -1,0 +1,88 @@
+Parelles origen/desti per mapa: 20
+Llavor: 12345
+Les mateixes parelles s'usen per a tots els algorismes.
+
+==================================================================
+Mapa: aa3_open.map (64x64), parelles valides: 20
+==================================================================
+
+  BFS (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes          105.0000      3999.0000      2087.5500
+    Temps            0.2977         8.6658         4.4882
+    Cost             6.6569        78.3676        42.9116
+
+  DIJKSTRA (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes           99.0000      3756.0000      2010.4000
+    Temps            0.3076         8.5371         4.5703
+    Cost             5.8284        64.1544        36.3256
+
+  APUNTERO (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes           12.0000       496.0000       122.1500
+    Temps            0.1122         1.2302         0.3811
+    Cost             5.8284        64.1544        36.3256
+
+  GREEDY (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes            6.0000        57.0000        32.8500
+    Temps            0.1027         0.4310         0.2382
+    Cost             5.8284        65.3259        36.5135
+
+==================================================================
+Mapa: aa3_maze.map (64x64), parelles valides: 20
+==================================================================
+
+  BFS (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes           50.0000      2853.0000      1564.0500
+    Temps            0.1896         5.2160         2.9647
+    Cost             5.8284       178.7524        74.5382
+
+  DIJKSTRA (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes           48.0000      2885.0000      1540.7000
+    Temps            0.1700         5.4501         2.9540
+    Cost             5.8284       169.6396        70.0647
+
+  APUNTERO (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes           10.0000      2658.0000       775.4000
+    Temps            0.1024         6.0273         1.7698
+    Cost             5.8284       169.6396        70.0647
+
+  GREEDY (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes            6.0000      1112.0000       325.9500
+    Temps            0.0939         2.3307         0.7893
+    Cost             5.8284       203.0539        82.9659
+
+==================================================================
+Mapa: aa3_utrap.map (64x64), parelles valides: 20
+==================================================================
+
+  BFS (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes          105.0000      3963.0000      2097.3500
+    Temps            0.3069         8.3562         4.4409
+    Cost             6.6569        78.8823        44.7332
+
+  DIJKSTRA (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes           97.0000      3721.0000      2009.1000
+    Temps            0.2977         8.1238         4.4832
+    Cost             5.8284        70.5980        38.7271
+
+  APUNTERO (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes           12.0000       826.0000       169.4500
+    Temps            0.1063         2.1276         0.5106
+    Cost             5.8284        70.5980        38.7271
+
+  GREEDY (sense cami: 0)
+                      Minim          Maxim        Mitjana
+    Nodes            6.0000       122.0000        39.7500
+    Temps            0.0941         0.3655         0.1939
+    Cost             5.8284        73.7696        39.2421
+

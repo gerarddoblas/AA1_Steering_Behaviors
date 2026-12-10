@@ -87,15 +87,20 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="engine\APuntero.cpp" />
+    <ClCompile Include="engine\BFS.cpp" />
+    <ClCompile Include="engine\Dijkstra.cpp" />
     <ClCompile Include="engine\Alignment.cpp" />
     <ClCompile Include="engine\Army.cpp" />
     <ClCompile Include="engine\Arrive.cpp" />
     <ClCompile Include="engine\Cohesion.cpp" />
     <ClCompile Include="engine\CompositeBehavior.cpp" />
+    <ClCompile Include="engine\PathFinding.cpp" />
     <ClCompile Include="engine\PrioritizedList.cpp" />
     <ClCompile Include="engine\Seek.cpp" />
     <ClCompile Include="engine\Separation.cpp" />
     <ClCompile Include="engine\WeightedBlending.cpp" />
+    <ClCompile Include="engine\Greedy.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="core\deltatimer.cpp" />
     <ClCompile Include="core\initclose.cpp" />
@@ -111,8 +116,12 @@
     <ClCompile Include="engine\Game.cpp" />
     <ClCompile Include="engine\MapLoader.cpp" />
     <ClCompile Include="engine\World.cpp" />
+    <ClCompile Include="engine\PathFollowing.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="engine\BFS.hpp" />
+    <ClInclude Include="engine\APuntero.hpp" />
+    <ClInclude Include="engine\Dijkstra.hpp" />
     <ClInclude Include="engine\Alignment.hpp" />
     <ClInclude Include="engine\Army.hpp" />
     <ClInclude Include="engine\CompositeBehavior.hpp" />
@@ -124,11 +133,17 @@
     <ClInclude Include="core\texture_pool.hpp" />
     <ClInclude Include="engine\Arrive.hpp" />
     <ClInclude Include="engine\Cohesion.hpp" />
+    <ClInclude Include="engine\InfluenceMap.hpp" />
     <ClInclude Include="engine\Minion.hpp" />
+    <ClInclude Include="engine\Node.hpp" />
+    <ClInclude Include="engine\PathFindingResult.hpp" />
     <ClInclude Include="engine\PrioritizedList.hpp" />
     <ClInclude Include="engine\Seek.hpp" />
     <ClInclude Include="engine\Separation.hpp" />
     <ClInclude Include="engine\SteeringBehavior.hpp" />
+    <ClInclude Include="engine\Tactical.hpp" />
+    <ClInclude Include="engine\Tiles.hpp" />
+    <ClInclude Include="engine\TSP.hpp" />
     <ClInclude Include="engine\WeightedBlending.hpp" />
     <ClInclude Include="external\SDL2\include\SDL2\begin_code.h" />
     <ClInclude Include="external\SDL2\include\SDL2\close_code.h" />
@@ -222,6 +237,7 @@
     <ClInclude Include="external\SDL2\include\SDL2\SDL_version.h" />
     <ClInclude Include="external\SDL2\include\SDL2\SDL_video.h" />
     <ClInclude Include="external\SDL2\include\SDL2\SDL_vulkan.h" />
+    <ClInclude Include="engine\Greedy.hpp" />
     <ClInclude Include="iso\isoEngine.hpp" />
     <ClInclude Include="iso\isoMap.hpp" />
     <ClInclude Include="engine\Agent.hpp" />
@@ -233,6 +249,8 @@
     <ClInclude Include="engine\World.hpp" />
     <ClInclude Include="engine\WorldObject.hpp" />
     <ClInclude Include="engine\Steering.hpp" />
+    <ClInclude Include="engine\PathFinding.hpp" />
+    <ClInclude Include="engine\PathFollowing.hpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include=".gitignore" />

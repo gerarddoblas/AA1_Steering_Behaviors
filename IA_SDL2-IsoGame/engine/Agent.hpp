@@ -11,6 +11,12 @@ class SteeringBehavior; // forward declaration (Agent.cpp includes Steering.hpp)
 // EXTEND: Agent::update below is where steering happens - for now it always
 // seeks the agent's own target; this is where your own behaviours
 // (flee/arrive/wander/path-follow) go.
+
+enum class Team {
+    BLUE, 
+    RED
+};
+
 class Agent
 {
 public:
@@ -23,6 +29,7 @@ public:
     float   maxForce = 2800.0f;       // maximum steering acceleration (units / second^2)
     float   radius   = 16.0f;         // body radius, for later collision / arrival
     float   heading  = 0.0f;          // facing angle in radians (derived from velocity)
+    Team team;
 
     // Current steering target in world-space, and whether one is set. Each
     // agent's own - not shared - so e.g. Game can point different agents at

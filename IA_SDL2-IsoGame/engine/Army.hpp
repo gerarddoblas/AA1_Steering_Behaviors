@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <functional>
 #include "Agent.hpp"
 #include "Seek.hpp"
 #include "Arrive.hpp"
@@ -8,6 +9,7 @@
 #include "Alignment.hpp"
 #include "WeightedBlending.hpp"
 #include "PrioritizedList.hpp"
+#include "PathFollowing.hpp"
 
 class Army
 {
@@ -17,17 +19,37 @@ public:
 	Army& operator=(const Army&) = delete;
 	void Update(std::vector<Agent>& _agents, float dt);
 
-	void ExaggerateSeek(float factor=5.0f);
+	void ExaggerateSeek(float factor = 5.0f);
 	void ExaggerateArrive(float factor = 5.0f);
 	void ExaggerateSeparation(float factor = 5.0f);
 	void ExaggerateAlignment(float factor = 5.0f);
 	void ExaggerateCohesion(float factor = 5.0f);
+	//Patrulla vermella:  calcula l'A* i el guarda al PathFollowing vermell
+	void UpdatePatrol(const std::vector<Vector2>& points, float dt,
+		const std::function<bool(const Vector2&, const Vector2&)>& planPath);
 	void ResetWeights();
+	//Rep el PathFollowing i munta els composites que el fan servir
+	void SetPathFollowing(PathFollowing* pathFollowing);
+	//PathFollowing propi de l'equip vermell (patrulla)
+	void SetRedPathFollowing(PathFollowing* pathFollowing);
+	//Tecla U: alterna entre PathFollowing i el comportament
+	void TogglePathFollowing() { _usePathFollowing = !_usePathFollowing; }
+	bool IsUsingPathFollowing() const { return _usePathFollowing; }
 
 private:
 	Vector2 FormationSlot(const Agent& leader, size_t i) const;
+	//Mode PathFollowing actiu i amb un cami valid
+	bool IsPathMode() const;
+	//Aplica los pesos actuales a todos los WeightedBlending con SetWeight
+	void ApplyWeights();
+	void UpdatePathMode(std::vector<Agent>& agents);
 
-	std::vector<Agent*> _agents;
+	size_t _patrolIndex = 0;
+	float _patrolTimer = 0.0f;
+	bool _patrolPlanned = false;   //ja s'ha planificat el primer cami de patrulla
+
+	std::vector<Agent*> _blueAgents;
+	std::vector<Agent*> _redAgents;
 	//Steering Variables
 	float _slowRadiusArrive = 250.0f;
 	float _stopRadiusArrive = 20.0f;
@@ -71,4 +93,20 @@ private:
 	PrioritizedList _nearPriority{ _priorityThreshold };
 	PrioritizedList _leaderFar{ _priorityThreshold };
 	PrioritizedList _leaderNear{ _priorityThreshold };
+
+	//PathFollowing (AA3 - Tasca 3)
+	PathFollowing* _pathFollowing = nullptr;
+	bool _usePathFollowing = false;
+	float _pathWeight = 1.2f;
+	//Seguidors: flocking + seguir el cami, amb separacio d'emergencia per davant
+	WeightedBlending _pathBlend;
+	PrioritizedList _pathPriority{ _priorityThreshold };
+	//Lider: nomes segueix el cami, amb separacio d'emergencia per davant
+	PrioritizedList _leaderPath{ _priorityThreshold };
+
+	//PathFollowing de l'equip vermell (patrulla): mateixa estructura que l'blau
+	PathFollowing* _redPathFollowing = nullptr;
+	WeightedBlending _redPathBlend;
+	PrioritizedList _redPathPriority{ _priorityThreshold };
+	PrioritizedList _redLeaderPath{ _priorityThreshold };
 };
