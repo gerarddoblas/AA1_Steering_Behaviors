@@ -148,14 +148,13 @@ private:
     std::vector<Vector2> _patrolPoints;
     void UpdateTactics(float dt);
 
-    //AA3 - Tasca 3: PathFollowing de l'exercit
     //Behavior compartit per tot l'exercit (s'afegeix al composite de l'Army)
     PathFollowing* _pathFollowing = nullptr;
-    //PathFollowing de la patrulla vermella (cami propi, calculat amb A* cap al punt de patrulla actual)
+    //PathFollowing de la patrulla vermella
     PathFollowing* _redPathFollowing = nullptr;
     //Calcula el cami del lider fins al seu target amb l'algorisme actual i el passa al PathFollowing
     void RecalculatePath();
-    //Lider de l'equip BLAU (primer agent amb team == Team::Blue); nullptr si no n'hi ha
+
     Agent* BlueLeader();
     //Canvia d'algorisme (Y/I/O/P), torna el lider a l'inici i recalcula
     void SetPathMethod(int index, const char* name);
@@ -178,6 +177,10 @@ private:
     //Cada frame: si el lider ha arribat al node actual, passa al seguent
     void UpdateRoute();
 
+    std::string _mapDir;
+    std::vector<Agent> _initialAgents;
+    void LoadMap(int index);
+    void RunBenchmark();
 };
 
 #endif // ENGINE_GAME_HPP

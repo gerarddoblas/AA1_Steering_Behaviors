@@ -23,6 +23,9 @@
 #include <vector>
 #include <algorithm>
 #include <iostream>
+#include <fstream>
+#include <random>
+#include <limits>
 
 namespace {
 
@@ -186,6 +189,43 @@ namespace {
         return (int)((shifted + step * 0.5f) / step) % kNumDirections;
     }
 
+    const char* const kMapFiles[] = {
+        "aa3_open.map",
+        "aa3_flags.map",
+        "aa3_maze.map",
+        "aa3_utrap.map",
+        "demo.map"
+    };
+    const int kNumMaps = (int)(sizeof(kMapFiles) / sizeof(kMapFiles[0]));
+
+    struct BenchStat
+    {
+        double minV = std::numeric_limits<double>::max();
+        double maxV = std::numeric_limits<double>::lowest();
+        double sum = 0.0;
+        int count = 0;
+
+        void Add(double v)
+        {
+            minV = std::min(minV, v);
+            maxV = std::max(maxV, v);
+            sum += v;
+            ++count;
+        }
+
+        double Mean() const { return count > 0 ? sum / count : 0.0; }
+    };
+
+    void WriteBenchRow(std::ofstream& out, const char* label, const BenchStat& stat)
+    {
+        char buf[200];
+        if (stat.count == 0)
+            std::snprintf(buf, sizeof(buf), "    %-8s %14s %14s %14s", label, "-", "-", "-");
+        else
+            std::snprintf(buf, sizeof(buf), "    %-8s %14.4f %14.4f %14.4f", label, stat.minV, stat.maxV, stat.Mean());
+        out << buf << "\n";
+    }
+
 } // namespace
 
 Game::Game(int mapWidthTiles, int mapHeightTiles, int tileSize)
@@ -195,6 +235,9 @@ Game::Game(int mapWidthTiles, int mapHeightTiles, int tileSize)
 
 Game::Game(const std::string& mapPath, int tileSize)
 {
+    const size_t slash = mapPath.find_last_of("/\\");
+    _mapDir = (slash == std::string::npos) ? std::string() : mapPath.substr(0, slash + 1);
+
     MapData map;
     loadMapFile(mapPath, map);   // on failure: defaults (64x64, no objects)
     init(map.width, map.height, tileSize);
@@ -915,34 +958,10 @@ void Game::processInput()
         else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_RIGHT) {
             cycleSelectedAgent(1);
         }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_1) {
-            _army.ResetWeights();
-            _army.ExaggerateSeek(5.0f);
-            std::cout << "Exaggerating Seek" << std::endl;
-        }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_2) {
-            _army.ResetWeights();
-            _army.ExaggerateArrive(5.0f);
-            std::cout << "Exaggerating Arrive" << std::endl;
-        }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_3) {
-            _army.ResetWeights();
-            _army.ExaggerateSeparation(5.0f);
-            std::cout << "Exaggerating Separation" << std::endl;
-        }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_4) {
-            _army.ResetWeights();
-            _army.ExaggerateAlignment(5.0f);
-            std::cout << "Exaggerating Alignment" << std::endl;
-        }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_5) {
-            _army.ResetWeights();
-            _army.ExaggerateCohesion(5.0f);
-            std::cout << "Exaggerating Cohesion" << std::endl;
-        }
-        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_6) {
-            _army.ResetWeights();
-            std::cout << "Reset Weights";
+        else if (event.type == SDL_KEYUP &&
+            event.key.keysym.scancode >= SDL_SCANCODE_1 &&
+            event.key.keysym.scancode < SDL_SCANCODE_1 + kNumMaps) {
+            LoadMap(event.key.keysym.scancode - SDL_SCANCODE_1);
         }
         else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_Y) {
             //BFS passa a la Y perque la U ara activa/desactiva el PathFollowing
@@ -959,27 +978,25 @@ void Game::processInput()
         }
         else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_U) {
             //Tasca 3: ON = l'exercit segueix el cami (PathFollowing + flocking)
-            //         OFF = comportament de l'AA1 (lider fa seek/arrive, seguidors a la formacio)
+            //OFF = comportament de l'AA1 (lider fa seek/arrive, seguidors a la formacio)
             _army.TogglePathFollowing();
             std::cout << "PathFollowing: " << (_army.IsUsingPathFollowing() ? "ON" : "OFF") << std::endl;
             //Es recalcula des de la posicio actual del lider (si encara te target)
             RecalculatePath();
         }
         else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT) {
-            //Tasca 2: clic dret = afegir bandera
+
             AddFlag();
         }
         else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_T) {
-            //Tasca 2: resoldre el TSP
             SolveTSP();
         }
         else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_C) {
-            //Tasca 2: esborrar banderes
             ClearFlags();
         }
         else if (event.type == SDL_KEYUP &&
             (event.key.keysym.scancode == SDL_SCANCODE_UP || event.key.keysym.scancode == SDL_SCANCODE_DOWN)) {
-            //Pes de la influencia a l'A* tactic (0 = A* de la tasca 1)
+            //Pes de la influencia a l'A* tactic
             const float delta = (event.key.keysym.scancode == SDL_SCANCODE_UP) ? 1.0f : -1.0f;
             _tactics.w = std::max(0.0f, _tactics.w + delta);
             std::cout << "w = " << _tactics.w << std::endl;
@@ -1011,7 +1028,7 @@ void Game::processInput()
 
 void Game::UpdateTactics(float dt)
 {
-    //Punts de patrulla vermells (es calculen aqui perque els obstacles del mapa ja hi son)
+    //Punts de patrulla vermells
     if (_patrolPoints.empty())
     {
         const int corners[4][2] = { {1, 1}, {3, 1}, {3, 3}, {1, 3} };
@@ -1144,6 +1161,15 @@ void Game::render()
                 DebugDraw::filledDiamond(sx, sy, (int)halfW, (int)halfH, c);
             }
         }
+        const size_t explored = _pathResult._explorationOrder.size();
+        for (size_t i = 0; i < explored; ++i) {
+            const Tiles& t = _pathResult._explorationOrder[i];
+            int sx, sy;
+            worldToScreen(world_.tileCenter(t.x, t.y), sx, sy);
+            float k = explored > 1 ? (float)i / (float)(explored - 1) : 0.0f;
+            SDL_Color c = { (Uint8)(255 * (1.0f - k)), (Uint8)(255 * k), 0x40, 150 };
+            DebugDraw::filledDiamond(sx, sy, (int)halfW, (int)halfH, c);
+        }
     }
 
     ensureAgentVisuals();
@@ -1195,7 +1221,7 @@ void Game::render()
             DebugDraw::marker(tx, ty, (int)(6 * iso_->zoomLevel), targetColor);
         }
 
-        //Cami que segueix l'exercit (PathFollowing)
+        //Cami que segueix l'exercit
         if (_army.IsUsingPathFollowing() && _pathFollowing != nullptr && _pathFollowing->HasPath()) {
             const SDL_Color pathColor = { 0xff, 0x00, 0xff, 0xff };
             const std::vector<Vector2>& waypoints = _pathFollowing->GetWaypoints();
@@ -1397,8 +1423,126 @@ void Game::drawObject(size_t index)
         NULL, zoom);
 }
 
+void Game::LoadMap(int index)
+{
+    if (index < 0 || index >= kNumMaps)
+        return;
+
+    const std::string path = _mapDir + kMapFiles[index];
+    MapData map;
+    loadMapFile(path, map);
+
+    world_ = World(map.width, map.height, iso_->isoMap->tileSize);
+    world_.agents = _initialAgents;
+    for (const MapObjectSpec& spec : map.objects)
+        world_.addObject(spec.type, spec.tileX, spec.tileY, spec.tileIndex);
+
+    for (Agent& agent : world_.agents)
+        agent.hasTarget = false;
+    _flags.clear();
+    _route.clear();
+    _routeIndex = -1;
+    _patrolPoints.clear();
+    _tactics.hasGoal = false;
+    if (_pathFollowing != nullptr)    _pathFollowing->ClearPath();
+    if (_redPathFollowing != nullptr) _redPathFollowing->ClearPath();
+    _pathResult = PathFindingResult();
+
+    if (!world_.agents.empty())
+        centerCameraOn(world_.agents[0].position);
+
+    std::cout << "Map " << (index + 1) << ": " << kMapFiles[index] << std::endl;
+}
+
+void Game::RunBenchmark()
+{
+    const std::string dir = _mapDir.empty() ? std::string("data/maps/") : _mapDir;
+    const char* const benchMaps[] = { "aa3_open.map", "aa3_maze.map", "aa3_utrap.map" };
+    const int pairsPerMap = 20;
+    const unsigned seed = 12345u;
+
+    std::ofstream out("aa3_benchmark.txt", std::ios::out | std::ios::trunc);
+    if (!out.is_open() || _pathsMethods.empty())
+    {
+        std::cout << "No s'ha pogut escriure el benchmark" << std::endl;
+        return;
+    }
+
+    out << "Parelles origen/desti per mapa: " << pairsPerMap << "\n";
+    out << "Llavor: " << seed << "\n";
+    out << "Les mateixes parelles s'usen per a tots els algorismes.\n\n";
+
+    for (const char* file : benchMaps)
+    {
+        MapData map;
+        loadMapFile(dir + file, map);
+
+        World benchWorld(map.width, map.height, world_.tileSize);
+        for (const MapObjectSpec& spec : map.objects)
+            benchWorld.addObject(spec.type, spec.tileX, spec.tileY, spec.tileIndex);
+
+        std::mt19937 rng(seed);
+        std::uniform_int_distribution<int> dx(0, benchWorld.widthTiles - 1);
+        std::uniform_int_distribution<int> dy(0, benchWorld.heightTiles - 1);
+        std::vector<std::pair<Tiles, Tiles>> pairs;
+        int attempts = 0;
+        while ((int)pairs.size() < pairsPerMap && attempts < 100000)
+        {
+            ++attempts;
+            const Tiles a{ dx(rng), dy(rng) };
+            const Tiles b{ dx(rng), dy(rng) };
+            if (a.x == b.x && a.y == b.y)
+                continue;
+            if (!benchWorld.isWalkable(a.x, a.y) || !benchWorld.isWalkable(b.x, b.y))
+                continue;
+            if (!_pathsMethods[0]->Find(a, b, benchWorld).isFound)
+                continue;
+            pairs.push_back(std::make_pair(a, b));
+        }
+
+        out << "==================================================================\n";
+        out << "Mapa: " << file << " (" << map.width << "x" << map.height << "), parelles valides: " << pairs.size() << "\n";
+        out << "==================================================================\n";
+
+        for (PathFinding* method : _pathsMethods)
+        {
+            BenchStat nodes;
+            BenchStat time;
+            BenchStat cost;
+            int failed = 0;
+
+            for (const auto& pair : pairs)
+            {
+                const PathFindingResult result = method->Find(pair.first, pair.second, benchWorld);
+                if (!result.isFound)
+                {
+                    ++failed;
+                    continue;
+                }
+                nodes.Add((double)result._exploredNodes);
+                time.Add(result.time);
+                cost.Add((double)result._cost);
+            }
+
+            out << "\n  " << method->GetPathType() << " (sense cami: " << failed << ")\n";
+            char header[200];
+            std::snprintf(header, sizeof(header), "    %-8s %14s %14s %14s", "", "Minim", "Maxim", "Mitjana");
+            out << header << "\n";
+            WriteBenchRow(out, "Nodes", nodes);
+            WriteBenchRow(out, "Temps", time);
+            WriteBenchRow(out, "Cost", cost);
+        }
+        out << "\n";
+    }
+
+    std::cout << "Benchmark escrit a aa3_benchmark.txt" << std::endl;
+}
+
 void Game::run()
 {
+    _initialAgents = world_.agents;
+    RunBenchmark();
+
     while (running_) {
         processInput();
         DeltaTimer::Instance()->deltaTimerUpdate();

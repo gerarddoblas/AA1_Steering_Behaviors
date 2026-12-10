@@ -66,7 +66,7 @@ namespace TSP
 			return result;
 		}
 
-		//Origen (0) y destino (n-1) fijos, se permutan las banderas 1..n-2
+		//se permutan las banderas 1..n-2
 		std::vector<int> flags(n - 2);
 		for (int i = 0; i < n - 2; ++i)
 			flags[i] = i + 1;

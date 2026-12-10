@@ -7,8 +7,8 @@
 
 class World;
 
-//Steering behavior fulla (no composite): segueix el cami calculat pel PathFinding.
-//S'afegeix dins d'un composite (BlendedSteering) junt amb els behaviors de flocking.
+//Steering behavior segueix el cami calculat pel PathFinding.
+//S'afegeix dins d'un composite junt amb els behaviors de flocking.
 class PathFollowing : public SteeringBehavior
 {
 public:

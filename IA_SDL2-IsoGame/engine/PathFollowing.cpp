@@ -12,7 +12,7 @@ void PathFollowing::SetPath(const std::vector<Tiles>& path)
 	_waypoints.clear();
 	_progress.clear(); //Cami nou: tots els agents tornen a comencar
 
-	//El primer tile es la casella d'inici (on ja es el lider), el saltem
+	//El primer tile es la casella d'inici, el saltem
 	for (size_t i = 1; i < path.size(); i++)
 		_waypoints.push_back(_world.tileCenter(path[i].x, path[i].y));
 
@@ -82,6 +82,5 @@ Steering PathFollowing::GetSteering(const Agent& agent) const
 
 	Vector2 desiredVelocity = toTarget.normalized() * desiredSpeed;
 
-	//Mateixa formula que el Seek de l'AA1: desitjada - actual, truncat a la forca maxima
 	return Steering((desiredVelocity - agent.velocity).truncated(agent.maxForce));
 }

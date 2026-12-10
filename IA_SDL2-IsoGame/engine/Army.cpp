@@ -219,8 +219,7 @@ void Army::Update(std::vector<Agent>& agents, float dt)
 
 //Equip vermell: flocking + PathFollowing sobre un cami d'A* cap a punts de patrulla, en cicle.
 //Abans feien Seek en linia recta cap al punt (sense mirar els obstacles) i per aixo xocaven.
-//planPath(from, to) calcula l'A* i guarda el cami al PathFollowing vermell (retorna false si no n'hi ha).
-//Cal cridar-la despres de Update, que es qui omple _redAgents.
+//ara es calcula l'A* i guarda el cami al PathFollowing vermell.
 void Army::UpdatePatrol(const std::vector<Vector2>& points, float dt,
 	const std::function<bool(const Vector2&, const Vector2&)>& planPath)
 {
@@ -246,7 +245,7 @@ void Army::UpdatePatrol(const std::vector<Vector2>& points, float dt,
 		replan = true;
 	}
 
-	//Si no hi havia cami (punt inalcancable), es torna a intentar cada 2 s
+	//Si no hi havia cami, es torna a intentar cada 2 s
 	if (!replan && _redPathFollowing != nullptr && !_redPathFollowing->HasPath() && _patrolTimer > 2.0f)
 	{
 		replan = true;
@@ -272,7 +271,7 @@ void Army::UpdatePatrol(const std::vector<Vector2>& points, float dt,
 		SteeringBehavior* steering;
 		if (usePath)
 			steering = (i == 0) ? (SteeringBehavior*)&_redLeaderPath : (SteeringBehavior*)&_redPathPriority;
-		else //sense cami: comportament antic (Seek)
+		else //sense cami: comportament antic
 			steering = (i == 0) ? (SteeringBehavior*)&_leaderFar : (SteeringBehavior*)&_farPriority;
 
 		if (agent.GetSteering() != steering)
