@@ -9,6 +9,7 @@
 #include "Army.hpp"
 #include "PathFinding.hpp"
 #include "PathFollowing.hpp"
+#include "TSP.hpp"
 
 // FILE: the runtime - owns the isometric engine, texture pool and World; runs
 // input -> update -> render. Only place that knows both the AI-facing World
@@ -147,8 +148,28 @@ private:
     PathFollowing* _pathFollowing = nullptr;
     //Calcula el cami del lider fins al seu target amb l'algorisme actual i el passa al PathFollowing
     void RecalculatePath();
+    //Lider de l'equip BLAU (primer agent amb team == Team::Blue); nullptr si no n'hi ha
+    Agent* BlueLeader();
     //Canvia d'algorisme (Y/I/O/P), torna el lider a l'inici i recalcula
     void SetPathMethod(int index, const char* name);
+
+    //AA3 - Tasca 2: TSP
+    //Banderes que l'exercit ha de visitar (caselles del mapa)
+    std::vector<Tiles> _flags;
+    //Afegeix una bandera a la casella sota el ratoli (clic dret)
+    void AddFlag();
+    //Esborra totes les banderes (tecla C)
+    void ClearFlags();
+    //Resol el TSP: lider -> banderes -> target, amb forca bruta i heuristica (tecla T)
+    void SolveTSP();
+    //Ruta del TSP: caselles a visitar en ordre (banderes i objectiu final, sense l'origen)
+    std::vector<Tiles> _route;
+    //Index del node de la ruta al qual va el lider; -1 = cap ruta activa
+    int _routeIndex = -1;
+    //Posa com a target del lider el node actual de la ruta i recalcula el cami fins a ell
+    void GoToRouteNode();
+    //Cada frame: si el lider ha arribat al node actual, passa al seguent
+    void UpdateRoute();
 
 };
 

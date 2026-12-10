@@ -59,17 +59,17 @@ void Army::UpdatePathMode(std::vector<Agent>& agents)
 {
 	(void)agents;
 
-	if (_redAgents.empty())
+	if (_blueAgents.empty())
 		return;
 
-	Agent& leader = *_redAgents[0];
+	Agent& leader = *_blueAgents[0];
 
 	if (leader.hasTarget && _pathFollowing->IsFinished(leader))
 		leader.hasTarget = false;
 
-	for (size_t i = 0; i < _redAgents.size(); ++i)
+	for (size_t i = 0; i < _blueAgents.size(); ++i)
 	{
-		Agent& agent = *_redAgents[i];
+		Agent& agent = *_blueAgents[i];
 
 		SteeringBehavior* pathSteering =
 			(i == 0) ? (SteeringBehavior*)&_leaderPath

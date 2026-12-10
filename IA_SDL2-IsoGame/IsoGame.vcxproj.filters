@@ -254,6 +254,7 @@
     <ClInclude Include="engine\BFS.hpp" />
     <ClInclude Include="engine\PathFollowing.hpp" />
     <ClInclude Include="engine\InfluenceMap.hpp" />
+    <ClInclude Include="engine\TSP.hpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="data\maps\demo.map">

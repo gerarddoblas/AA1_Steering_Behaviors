@@ -612,6 +612,17 @@ void Game::clampCameraToMap()
     }
 }
 
+Agent* Game::BlueLeader()
+{
+    //El lider de l'equip BLAU es el primer agent blau de la llista
+    for (Agent& agent : world_.agents)
+    {
+        if (agent.team == Team::BLUE)
+            return &agent;
+    }
+    return nullptr;
+}
+
 void Game::updateMouseTarget()
 {
     // Uses the same screenToWorld() transform the ground/grid/agents/objects
@@ -627,25 +638,35 @@ void Game::updateMouseTarget()
     world_.worldToTile(worldPos, tileX, tileY);
     Vector2 targetPos = world_.tileCenter(tileX, tileY);
     if (world_.inBounds(tileX, tileY)) {
-        // Referencia al líder 
-        Agent& leader = world_.agents[0];
+        //Nomes l'equip BLAU respon al clic: el lider es el primer agent blau
+        Agent* blueLeader = BlueLeader();
+        if (blueLeader == nullptr)
+            return;
+        Agent& leader = *blueLeader;
 
+        _routeIndex = -1;   //Un clic nou cancel.la la ruta del TSP
         leader.target = targetPos;
         leader.hasTarget = true;
 
         _startPos = leader.position;
         _endPos = targetPos;
 
-        RecalculatePath();
+        //Si hi ha banderes, el clic planifica la ruta TSP (banderes en ordre optim i despres l'objectiu).
+        //Sense banderes, cami directe com sempre.
+        if (!_flags.empty())
+            SolveTSP();
+        else
+            RecalculatePath();
     }
 }
 
 void Game::RecalculatePath()
 {
-    if (world_.agents.empty() || _pathFollowing == nullptr)
+    Agent* blueLeader = BlueLeader();
+    if (blueLeader == nullptr || _pathFollowing == nullptr)
         return;
 
-    Agent& leader = world_.agents[0];
+    Agent& leader = *blueLeader;
     if (!leader.hasTarget)
         return;
 
@@ -669,14 +690,139 @@ void Game::SetPathMethod(int index, const char* name)
     _pathsMethodIndex = index;
     std::cout << "Using " << name << std::endl << std::endl;
 
-    if (world_.agents.empty())
+    Agent* blueLeader = BlueLeader();
+    if (blueLeader == nullptr)
         return;
 
     //Es torna el lider a l'inici per poder comparar els algorismes amb la mateixa parella origen/desti
-    Agent& leader = world_.agents[0];
+    Agent& leader = *blueLeader;
     leader.position = _startPos;
     leader.hasTarget = true;
     RecalculatePath();
+}
+
+void Game::AddFlag()
+{
+    int mouseX, mouseY;
+    SDL_GetMouseState(&mouseX, &mouseY);
+    int tileX, tileY;
+    world_.worldToTile(screenToWorld(mouseX, mouseY), tileX, tileY);
+
+    if (!world_.isWalkable(tileX, tileY))
+        return;
+
+    _flags.push_back(Tiles{ tileX, tileY });
+    std::cout << "Flag " << _flags.size() << " at (" << tileX << ", " << tileY << ")" << std::endl;
+}
+
+void Game::ClearFlags()
+{
+    _flags.clear();
+    std::cout << "Flags cleared" << std::endl;
+}
+
+void Game::SolveTSP()
+{
+    Agent* blueLeader = BlueLeader();
+    if (blueLeader == nullptr || !blueLeader->hasTarget || _flags.empty())
+    {
+        std::cout << "Need a target (click) and at least one flag" << std::endl;
+        return;
+    }
+
+    Agent& leader = *blueLeader;
+    int startX, startY, endX, endY;
+    world_.worldToTile(leader.position, startX, startY);
+    world_.worldToTile(leader.target, endX, endY);
+
+    //nodes = [origen, banderes..., objectiu final]
+    std::vector<Tiles> nodes;
+    nodes.push_back(Tiles{ startX, startY });
+    for (const Tiles& flag : _flags)
+        nodes.push_back(flag);
+    nodes.push_back(Tiles{ endX, endY });
+
+    std::vector<std::vector<float>> costs = TSP::BuildDistanceMatrix(nodes, world_);
+
+    std::cout << "TSP with K = " << _flags.size() << std::endl;
+
+    TSP::Result heuristic = TSP::SolveHeuristica(costs);
+    std::cout << "Heuristic cost: " << heuristic.cost << "  time: " << heuristic.time << " ms" << std::endl;
+
+    //Per defecte l'exercit seguira l'ordre de l'heuristica
+    std::vector<int> chosenOrder = heuristic.order;
+
+    //K! creix molt rapid: amb K gran la forca bruta congelaria el joc
+    if (_flags.size() <= 10)
+    {
+        TSP::Result optimal = TSP::Solve(costs);
+        std::cout << "Optimal cost: " << optimal.cost << "  time: " << optimal.time << " ms" << std::endl;
+        //Si es pot calcular, es fa servir l'ordre optim
+        chosenOrder = optimal.order;
+    }
+    else
+        std::cout << "K too big for brute force" << std::endl;
+
+    if (chosenOrder.size() < 2)
+    {
+        std::cout << "TSP: empty order, route cancelled" << std::endl;
+        return;
+    }
+
+    //La ruta es l'ordre escollit sense l'origen: banderes i, al final, l'objectiu
+    _route.clear();
+    for (size_t i = 1; i < chosenOrder.size(); ++i)
+        _route.push_back(nodes[chosenOrder[i]]);
+
+    std::cout << "TSP route:";
+    for (size_t i = 0; i < _route.size(); ++i)
+        std::cout << " (" << _route[i].x << "," << _route[i].y << ")";
+    std::cout << std::endl << std::endl;
+
+    //PathFollowing actiu i el lider surt cap al primer node
+    if (!_army.IsUsingPathFollowing())
+        _army.TogglePathFollowing();
+    _routeIndex = 0;
+    GoToRouteNode();
+}
+
+void Game::GoToRouteNode()
+{
+    Agent* blueLeader = BlueLeader();
+    if (_routeIndex < 0 || _routeIndex >= (int)_route.size() || blueLeader == nullptr)
+        return;
+
+    Agent& leader = *blueLeader;
+    leader.target = world_.tileCenter(_route[_routeIndex].x, _route[_routeIndex].y);
+    leader.hasTarget = true;
+    RecalculatePath();
+
+    std::cout << "Going to node " << (_routeIndex + 1) << "/" << _route.size() << std::endl;
+}
+
+void Game::UpdateRoute()
+{
+    Agent* blueLeader = BlueLeader();
+    if (_routeIndex < 0 || _routeIndex >= (int)_route.size() || blueLeader == nullptr)
+        return;
+
+    Agent& leader = *blueLeader;
+    Vector2 nodePos = world_.tileCenter(_route[_routeIndex].x, _route[_routeIndex].y);
+
+    //Ha arribat al node actual quan es a menys d'una casella
+    if ((nodePos - leader.position).length() > (float)world_.tileSize)
+        return;
+
+    if (_routeIndex + 1 >= (int)_route.size())
+    {
+        //Era l'objectiu final: el PathFollowing acaba el cami per si sol
+        _routeIndex = -1;
+        std::cout << "TSP route finished" << std::endl;
+        return;
+    }
+
+    _routeIndex++;
+    GoToRouteNode();
 }
 
 void Game::DebugPath()
@@ -803,6 +949,18 @@ void Game::processInput()
             //Es recalcula des de la posicio actual del lider (si encara te target)
             RecalculatePath();
         }
+        else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT) {
+            //Tasca 2: clic dret = afegir bandera
+            AddFlag();
+        }
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_T) {
+            //Tasca 2: resoldre el TSP
+            SolveTSP();
+        }
+        else if (event.type == SDL_KEYUP && event.key.keysym.scancode == SDL_SCANCODE_C) {
+            //Tasca 2: esborrar banderes
+            ClearFlags();
+        }
         else if (event.type == SDL_MOUSEWHEEL) {
             // Zoom around the screen centre, not whatever tile the mouse
             // happens to be over (that could be anywhere, including past the
@@ -829,18 +987,23 @@ void Game::processInput()
 
 void Game::PaintPath()
 {
-    world_.agents[0].clearInfluence();
+    Agent* blueLeader = BlueLeader();
+    if (blueLeader == nullptr)
+        return;
+
+    blueLeader->clearInfluence();
 
     for (int i = 0; i < _pathResult._explorationOrder.size(); i++)
     {
         int tileX = _pathResult._explorationOrder[i].x;
         int tileY = _pathResult._explorationOrder[i].y;
-        world_.agents[0].setInfluence(tileX, tileY, (i + 1) / (float)_pathResult._exploredNodes);
+        blueLeader->setInfluence(tileX, tileY, (i + 1) / (float)_pathResult._exploredNodes);
     }
 }
 
 void Game::update(float dt)
 {
+    UpdateRoute();
     _army.Update(world_.agents, dt);
 
     float step = iso_->mapScrollSpeed * dt;
@@ -966,8 +1129,9 @@ void Game::render()
         if (_army.IsUsingPathFollowing() && _pathFollowing != nullptr && _pathFollowing->HasPath()) {
             const SDL_Color pathColor = { 0xff, 0x00, 0xff, 0xff };
             const std::vector<Vector2>& waypoints = _pathFollowing->GetWaypoints();
-            int px, py;
-            worldToScreen(world_.agents[0].position, px, py);
+            int px = 0, py = 0;
+            if (Agent* bl = BlueLeader())
+                worldToScreen(bl->position, px, py);
             for (const Vector2& wp : waypoints) {
                 int wx, wy;
                 worldToScreen(wp, wx, wy);
@@ -975,6 +1139,19 @@ void Game::render()
                 px = wx;
                 py = wy;
             }
+        }
+
+        //Banderes del TSP (taronja); la que el lider te com a proper node de la ruta, en blanc
+        const SDL_Color flagColor = { 0xff, 0x90, 0x00, 0xff };
+        const SDL_Color nextFlagColor = { 0xff, 0xff, 0xff, 0xff };
+        for (const Tiles& flag : _flags) {
+            int fx, fy;
+            worldToScreen(world_.tileCenter(flag.x, flag.y), fx, fy);
+            bool isNext = _routeIndex >= 0 && _routeIndex < (int)_route.size() &&
+                _route[_routeIndex].x == flag.x && _route[_routeIndex].y == flag.y;
+            const SDL_Color& c = isNext ? nextFlagColor : flagColor;
+            DebugDraw::marker(fx, fy, (int)(14 * iso_->zoomLevel), c);
+            DebugDraw::marker(fx, fy, (int)(8 * iso_->zoomLevel), c);
         }
 
         const SDL_Color blockColor = { 0xff, 0x20, 0x20, 0xff };

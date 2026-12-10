@@ -142,6 +142,7 @@
     <ClInclude Include="engine\Separation.hpp" />
     <ClInclude Include="engine\SteeringBehavior.hpp" />
     <ClInclude Include="engine\Tiles.hpp" />
+    <ClInclude Include="engine\TSP.hpp" />
     <ClInclude Include="engine\WeightedBlending.hpp" />
     <ClInclude Include="external\SDL2\include\SDL2\begin_code.h" />
     <ClInclude Include="external\SDL2\include\SDL2\close_code.h" />
